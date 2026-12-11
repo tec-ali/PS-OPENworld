@@ -13,7 +13,7 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.2.0"
+#define APP_VERSION "1.2.1"
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {
@@ -144,6 +144,7 @@ private:
     bool        loading_ = false;
     std::atomic<int> loadToken_{0};
     bool        loadReady_ = false;
+    bool        crumbIdlePending_ = false;
     std::string loadUrl_;
     std::string loadError_;
     Page        loadPage_;

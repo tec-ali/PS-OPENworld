@@ -21,6 +21,22 @@ static std::atomic<bool> g_reported{false};
 static std::mutex g_logMutex;
 static std::string g_logPath;
 static uint64_t g_t0 = 0;
+static std::mutex g_crumbMutex;
+static std::string g_crumbPath;
+static std::string g_lastRun;
+
+static void writeCrumb(const std::string& text)
+{
+    std::lock_guard<std::mutex> lock(g_crumbMutex);
+    if (g_crumbPath.empty()) return;
+    if (FILE* f = fopen(g_crumbPath.c_str(), "w")) {
+        fputs(text.c_str(), f);
+        fclose(f);
+    }
+}
+
+void crumb(const std::string& what) { writeCrumb(what); }
+void idle() { writeCrumb("ok"); }
 
 static void writeLog(const std::string& line)
 {
@@ -38,6 +54,14 @@ void begin()
     g_t0 = plat::ticksMs();
     util::mkdirs(plat::configDir());
     g_logPath = util::joinPath(plat::configDir(), "startup.log");
+    g_crumbPath = util::joinPath(plat::configDir(), "lastop.txt");
+    if (FILE* f = fopen(g_crumbPath.c_str(), "r")) {
+        char buf[256] = {0};
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        g_lastRun = util::trim(std::string(buf, n));
+    }
+    writeCrumb("starting");
     if (FILE* f = fopen(g_logPath.c_str(), "w")) {
         fprintf(f, "OpenWorld startup log\n");
         fclose(f);
@@ -95,6 +119,11 @@ void done()
     if (g_reported.load())
         plat::notify("OpenWorld: startup finished after " + std::to_string(ms / 1000) + " s");
     g_done.store(true);
+    if (!g_lastRun.empty() && g_lastRun != "ok") {
+        writeLog("previous run ended during: " + g_lastRun);
+        plat::notify("OpenWorld: last run crashed during '" + g_lastRun + "'");
+    }
+    idle();
 }
 
 } // namespace startup

@@ -225,6 +225,10 @@ void App::frame(bool withInput)
         plat::videoPresent();
         lastRender_ = now_;
         dirty_ = false;
+        if (crumbIdlePending_ && !loading_ && st.active == 0) {
+            crumbIdlePending_ = false;
+            startup::idle();
+        }
     }
 
     uint64_t elapsed = plat::ticksMs() - start;
@@ -432,6 +436,8 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
     }
     int token = ++loadToken_;
     loading_ = true;
+    crumbIdlePending_ = true;
+    startup::crumb("open " + url);
     loadUrl_ = url;
     loadPush_ = pushHistory;
     dirty_ = true;
@@ -468,6 +474,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
             },
             err);
         if (loadToken_ != token) return;
+        startup::crumb("parse page " + url);
         Page page;
         if (!isFile && (ok || !body.empty())) {
             bool html = ctype.find("html") != std::string::npos ||
@@ -483,6 +490,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
         loadFileSize_ = size;
         loadError_ = (isFile || ok || !body.empty()) ? "" : (err.empty() ? T("Could not load the page") : err);
         loadPage_ = page;
+        startup::crumb("show page " + url);
         (void)status;
     });
 }
@@ -505,6 +513,8 @@ void App::pollPageLoad()
     if (loadPush_) history_.push_back({page_, sel_, scrollTarget_});
     if (history_.size() > 50) history_.erase(history_.begin());
     setPage(loadPage_);
+    startup::crumb("draw page " + page_.url);
+    crumbIdlePending_ = true;
 }
 
 void App::requestDownload(const std::string& url, const std::string& nameIn, int64_t size)
@@ -529,6 +539,7 @@ void App::startDownload(const std::string& url, const std::string& nameIn)
         toast(TF("Cannot create folder {1}", dir), theme::red, ICON_WARN);
         return;
     }
+    crumbIdlePending_ = true;
     downloads_.add(url, dir, nameIn);
     toast(TF("Added to downloads: {1}", util::sanitizeFileName(name)), theme::accent, ICON_DOWNLOAD);
 }

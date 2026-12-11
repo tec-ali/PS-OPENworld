@@ -221,6 +221,33 @@ static SDL_Surface* g_surface = nullptr;
 static int         g_httpCtx = -1;
 static jailbreak_backup g_jb;
 
+// ---------------------------------------------------------------------------
+// Thread-safe malloc.
+//
+// The toolchain links musl's malloc statically, but threads are created by
+// Sony's libkernel pthread_create. musl only takes its heap lock when its
+// own pthread_create has counted a second thread (libc.threads_minus_1), so
+// without this every malloc/free from two threads at once corrupts the heap -
+// which crashed the app (CE-34878-0) as soon as a page was loading in the
+// background. We set the counter before any thread exists, and supply the
+// wait function musl uses when the lock is busy (the toolchain's one is an
+// empty stub, which would make it spin at full speed).
+extern "C" {
+extern char __libc[];   // musl: struct __libc { int can_do_threads, threaded, secure; volatile int threads_minus_1; ... }
+void __wait(volatile int* addr, volatile int* waiters, int val, int priv);
+}
+
+extern "C" void __wait(volatile int* addr, volatile int* /*waiters*/, int val, int /*priv*/)
+{
+    for (int i = 0; i < 100 && *addr == val; i++) __builtin_ia32_pause();
+    while (*addr == val) sceKernelUsleep(20);
+}
+
+static void enableHeapLocking() { reinterpret_cast<volatile int*>(__libc)[3] = 1; }
+__attribute__((constructor)) static void enableHeapLockingEarly() { enableHeapLocking(); }
+
+static bool heapLockingEnabled() { return reinterpret_cast<volatile int*>(__libc)[3] != 0; }
+
 static int32_t sslCallback(int32_t, uint32_t, void* const*, int32_t, void*) { return 0; }
 
 namespace plat {
@@ -229,6 +256,8 @@ uint64_t ticksMs() { return sceKernelGetProcessTime() / 1000; }
 
 bool init()
 {
+    enableHeapLocking();
+    startup::step(heapLockingEnabled() ? "heap locking on" : "heap locking OFF");
     startup::step("load system modules");
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_NET);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_HTTP);
@@ -246,9 +275,9 @@ bool init()
 
     startup::step("network / http");
     sceNetInit();
-    int netId = sceNetPoolCreate("owbNet", 64 * 1024, 0);
-    int sslId = sceSslInit(512 * 1024);
-    if (netId >= 0 && sslId >= 0) g_httpCtx = sceHttpInit(netId, sslId, 512 * 1024);
+    int netId = sceNetPoolCreate("owbNet", 1024 * 1024, 0);
+    int sslId = sceSslInit(2 * 1024 * 1024);
+    if (netId >= 0 && sslId >= 0) g_httpCtx = sceHttpInit(netId, sslId, 2 * 1024 * 1024);
     return true;
 }
 
@@ -503,6 +532,8 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
     int tpl = -1, conn = -1, req = -1;
     std::vector<uint8_t> buf;
 
+    std::string host = util::urlHost(url);
+    startup::crumb("http template " + host);
     tpl = sceHttpCreateTemplate(g_httpCtx, "Mozilla/5.0 (PlayStation 4) OpenWorldBrowser/1.0",
                                 HTTP_VERSION_1_1, 1);
     if (tpl < 0) { snprintf(msg, sizeof(msg), "HTTP template error 0x%08X", tpl); error = msg; return false; }
@@ -511,6 +542,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
     sceHttpSetConnectTimeOut(tpl, 20 * 1000 * 1000);
 
     do {
+        startup::crumb("http connection " + host);
         conn = sceHttpCreateConnectionWithURL(tpl, url.c_str(), true);
         if (conn < 0) { snprintf(msg, sizeof(msg), "%s (0x%08X)", T("Invalid address"), conn); error = msg; break; }
         req = sceHttpCreateRequestWithURL(conn, HTTP_METHOD_GET, url.c_str(), 0);
@@ -520,9 +552,11 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
             snprintf(range, sizeof(range), "bytes=%lld-", (long long)offset);
             sceHttpAddRequestHeader(req, "Range", range, 0);
         }
+        startup::crumb("http send request " + host);
         int rc = sceHttpSendRequest(req, nullptr, 0);
         if (rc < 0) { snprintf(msg, sizeof(msg), "%s (0x%08X)", T("Could not connect"), rc); error = msg; break; }
 
+        startup::crumb("http read headers " + host);
         HttpInfo info;
         int32_t status = 0;
         sceHttpGetStatusCode(req, &status);
@@ -543,6 +577,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
 
         if (!onHeader(info)) break;
 
+        startup::crumb("http read data " + host);
         buf.resize(256 * 1024);
         bool aborted = false;
         for (;;) {
@@ -554,6 +589,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
         ok = !aborted;
     } while (false);
 
+    startup::crumb("http close " + host);
     if (req >= 0) sceHttpDeleteRequest(req);
     if (conn >= 0) sceHttpDeleteConnection(conn);
     if (tpl >= 0) sceHttpDeleteTemplate(tpl);

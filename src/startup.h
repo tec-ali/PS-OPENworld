@@ -10,7 +10,12 @@ namespace startup {
 void begin();                          // start the log and the watchdog
 void step(const std::string& name);    // the step that is about to run
 void fail(const std::string& message); // log + notify an error
-void done();
-bool active();                         // true until done()                           // startup finished, stop the watchdog
+void done();                           // startup finished, stop the watchdog
+bool active();                         // true until done()
+
+// Crash breadcrumbs: the last operation is kept in <configDir>/lastop.txt.
+// If the app dies in the middle of one, the next start reports it.
+void crumb(const std::string& what);   // about to do <what>
+void idle();                           // nothing risky running any more
 
 } // namespace startup
