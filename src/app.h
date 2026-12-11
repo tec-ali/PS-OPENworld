@@ -13,7 +13,7 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.1.2"
+#define APP_VERSION "1.1.3"
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {

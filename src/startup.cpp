@@ -13,6 +13,7 @@ namespace startup {
 
 static std::atomic<const char*> g_step{"start"};
 static std::atomic<bool> g_done{false};
+static std::atomic<bool> g_reported{false};
 static std::mutex g_logMutex;
 static std::string g_logPath;
 static uint64_t g_t0 = 0;
@@ -51,6 +52,7 @@ void begin()
                 reported = cur;
                 std::string msg = std::string("OpenWorld: startup stuck at '") + cur + "'";
                 writeLog("WATCHDOG " + msg);
+                g_reported.store(true);
                 plat::notify(msg);
             }
         }
@@ -72,9 +74,14 @@ void fail(const std::string& message)
     std::this_thread::sleep_for(std::chrono::seconds(5));
 }
 
+bool active() { return !g_done.load(); }
+
 void done()
 {
+    uint64_t ms = plat::ticksMs() - g_t0;
     writeLog("startup complete");
+    if (g_reported.load())
+        plat::notify("OpenWorld: startup finished after " + std::to_string(ms / 1000) + " s");
     g_done.store(true);
 }
 

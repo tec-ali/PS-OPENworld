@@ -154,19 +154,17 @@ SDL_Texture* Gfx::circleTex(int key)
     SDL_Texture* tex = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, d, d);
     if (!tex) return nullptr;
     std::vector<uint32_t> px((size_t)d * d);
-    const int ss = 4;
+    // Analytic anti-aliasing: one distance per pixel, coverage from the
+    // distance to the edge. Cheap enough for large radii on the console.
     float outer = (float)r, inner = t > 0 ? (float)(r - t) : -1.f;
     for (int y = 0; y < d; y++) {
+        float fy = y + 0.5f - r;
         for (int x = 0; x < d; x++) {
-            int cov = 0;
-            for (int sy = 0; sy < ss; sy++)
-                for (int sx = 0; sx < ss; sx++) {
-                    float fx = x + (sx + 0.5f) / ss - r;
-                    float fy = y + (sy + 0.5f) / ss - r;
-                    float dist = sqrtf(fx * fx + fy * fy);
-                    if (dist <= outer && dist >= inner) cov++;
-                }
-            uint32_t a = (uint32_t)(cov * 255 / (ss * ss));
+            float fx = x + 0.5f - r;
+            float dist = sqrtf(fx * fx + fy * fy);
+            float cov = std::min(1.f, std::max(0.f, outer - dist + 0.5f));
+            if (inner >= 0) cov *= std::min(1.f, std::max(0.f, dist - inner + 0.5f));
+            uint32_t a = (uint32_t)(cov * 255.f + 0.5f);
             px[(size_t)y * d + x] = (a << 24) | 0xFFFFFF;
         }
     }

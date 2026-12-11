@@ -133,6 +133,11 @@ int App::run()
         startup::fail(std::string("video init failed: ") + SDL_GetError());
         return 2;
     }
+    startup::step("present test frame");
+    {
+        SDL_FillRect(surface, nullptr, SDL_MapRGB(surface->format, 12, 18, 38));
+        plat::videoPresent();
+    }
     startup::step("graphics and fonts");
     if (!gfx_.init(surface, util::joinPath(plat::assetDir(), "fonts"))) {
         startup::fail("could not load fonts from " + plat::assetDir() + "/fonts (" + SDL_GetError() + ")");
@@ -172,6 +177,7 @@ void App::frame(bool withInput)
     uint64_t start = plat::ticksMs();
     now_ = start;
 
+    if (startup::active()) startup::step("read controller");
     uint32_t b = plat::readButtons();
     uint32_t pressed = b & ~held_;
     if (pressed & REPEATABLE) repeatAt_ = now_ + 380;
@@ -182,7 +188,9 @@ void App::frame(bool withInput)
     held_ = b;
     if (pressed) dirty_ = true;
 
+    if (startup::active()) startup::step("page loader");
     pollPageLoad();
+    if (startup::active()) startup::step("download events");
     for (auto& ev : downloads_.takeFinishedEvents()) {
         dirty_ = true;
         if (ev.state == DlState::Done) {
@@ -204,11 +212,13 @@ void App::frame(bool withInput)
     if (fabsf(scroll_ - scrollTarget_) > 0.5f) { scroll_ += (scrollTarget_ - scroll_) * 0.3f; dirty_ = true; }
     else scroll_ = scrollTarget_;
 
+    if (startup::active()) startup::step("download status");
     DownloadStats st = downloads_.stats();
     bool animating = loading_ || st.active > 0 || !toasts_.empty() || !busyText_.empty();
     uint64_t interval = animating ? 33 : 500;
     if (dirty_ || now_ - lastRender_ >= interval) {
         render();
+        if (startup::active()) startup::step("present frame");
         plat::videoPresent();
         lastRender_ = now_;
         dirty_ = false;
@@ -285,6 +295,7 @@ bool App::askText(const std::string& title, const std::string& initial, std::str
 {
     bool r = plat::textInput(title, initial, out, url, [this]() {
         render();
+        if (startup::active()) startup::step("present frame");
         plat::videoPresent();
         SDL_Delay(16);
     });
@@ -898,8 +909,12 @@ void App::settingsInput(uint32_t p)
 // ---------------------------------------------------------------------------
 void App::render()
 {
+    const bool trace = startup::active();
+    if (trace) startup::step("render background");
     renderBackground();
+    if (trace) startup::step("render header");
     renderHeader();
+    if (trace) startup::step("render page");
     switch (tab_) {
     case TAB_BROWSER: renderBrowser(); break;
     case TAB_DOWNLOADS: renderDownloads(); break;
@@ -907,6 +922,7 @@ void App::render()
     case TAB_SETTINGS: renderSettings(); break;
     default: break;
     }
+    if (trace) startup::step("render footer");
     renderFooter();
     renderToasts();
     renderModal();
