@@ -1,0 +1,140 @@
+# OpenWorld – PKG Browser & File Manager for jailbroken PS4
+
+OpenWorld is a homebrew app for jailbroken PlayStation 4 consoles running **GoldHEN**.
+It combines three tools in one controller-friendly interface:
+
+- **Browser**: open any web page or local HTTP server and download files. Links to `.pkg` files are saved **straight into your PKG folder** (`/data/pkg` by default).
+- **Download manager**: downloads run in the background, and the **current download is always shown in the top-right corner** (progress ring, file name, speed, size and time left).
+- **File manager**: **full access to the PS4 file system** (sandbox escape through the GoldHEN SDK). You can browse every folder, delete files and folders, create folders and rename items.
+
+![Browser](docs/screenshots/browser.png)
+
+> Screenshots are taken from the desktop preview build, which runs the same UI code as the PS4 app.
+
+| Downloads | File manager |
+|---|---|
+| ![Downloads](docs/screenshots/downloads.png) | ![Files](docs/screenshots/files.png) |
+
+| Start page | Settings |
+|---|---|
+| ![Home](docs/screenshots/home.png) | ![Settings](docs/screenshots/settings.png) |
+
+## Features
+
+### Browser
+- Enter an address or a search term with the on-screen keyboard (search uses DuckDuckGo Lite).
+- Pages are shown in a clean **reader view**: headings, text and links, made for controller navigation. The D-pad jumps from link to link.
+- `.pkg` links are highlighted in green and open a download dialog that shows where the file will be saved.
+- **Download all PKG files** on a page with one action (OPTIONS menu).
+- HTTP and HTTPS, redirects, file names from `Content-Disposition`.
+- Bookmarks, back history and a start page with tips.
+- Any link can be downloaded as a file with SQUARE. Non-PKG files go to `/data/downloads`.
+
+### Downloads
+- Queue with live progress, speed, size and time left.
+- Info panel in the top-right corner on every screen.
+- Pause, resume (with HTTP range requests), cancel, retry, remove, and delete finished files.
+- Files are written as `name.pkg.part` and renamed when they are complete, so unfinished files never look finished.
+- System notification when a download finishes or fails.
+
+### File manager
+- Browse the whole file system: `/`, `/data`, `/user`, `/system`, `/mnt/usb0` and more.
+- Delete files and whole folders (with confirmation). System locations such as `/system` show an extra warning.
+- Create folders, rename, go to a typed path, show/hide hidden files, quick jumps to common places.
+- Details panel with type, size, date and full path.
+
+### Settings
+- PKG download folder (for example `/data/pkg` or `/mnt/usb0/pkg`).
+- Folder for other downloads.
+- Ask before downloading, notifications, hidden files.
+- Settings are stored in `/data/OpenWorldBrowser/`.
+
+## Controls
+
+| Button | Browser | Downloads | Files |
+|---|---|---|---|
+| L1 / R1 | Switch tab | Switch tab | Switch tab |
+| D-pad / left stick | Move between links | Select download | Select item |
+| L2 / R2 | Scroll a page | Scroll a page | Scroll a page |
+| ✕ Cross | Open link / download PKG | Pause / resume / retry | Open folder |
+| ○ Circle | Back / stop loading | – | Up one level |
+| □ Square | Download link as file | Cancel / delete file | Delete |
+| △ Triangle | Enter address or search | Remove from list | Actions menu |
+| OPTIONS | Page menu (bookmark, download all PKGs …) | Clear finished | Refresh |
+
+## Installation
+
+1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
+2. Copy `release/OpenWorld-Browser-v1.0.0.pkg` to a USB drive (or send it with a remote package installer).
+3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
+4. Start **OpenWorld Browser** from the home screen.
+
+When the app starts, it asks GoldHEN for full file system access. The status is shown in the bottom-right corner ("Full file system access" or "Sandboxed").
+
+### Where do downloaded PKGs go?
+By default to `/data/pkg`. GoldHEN's Package Installer lists that folder, so you can install the downloaded packages right away. You can change the folder in **Settings** (for example to a USB drive).
+
+### Tip: download from your PC
+Put your files in a folder on your PC and run:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open `http://<your-PC-IP>:8000` in OpenWorld. The folder listing appears as a page, and every `.pkg` link can be downloaded with one press.
+
+## Limitations
+
+- The browser shows pages as a **reader view** (text and links). It does not run JavaScript or show images, so websites that build their download links with JavaScript will not work. Directory listings, file mirrors and normal HTML pages work well.
+- Keep the app open while downloads are running. If the console goes into rest mode or the app is closed, paused downloads can be resumed the next time (if the server supports range requests).
+- Deleting files in system folders can break your console. The app warns you, but it does not stop you.
+
+## Building
+
+### PS4 package
+Requires the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), `clang`, `lld` and Python 3.
+
+```bash
+export OO_PS4_TOOLCHAIN=/path/to/OpenOrbisSDK
+make
+```
+
+This creates `IV0000-OPWB00001_00-OPENWORLDBROWSER.pkg`.
+`PkgTool.Core` from the toolchain needs `libssl1.1`. On newer Linux systems, point `LD_LIBRARY_PATH` to a copy of it. The GitHub Actions workflow in `.github/workflows/build.yml` shows the complete setup and builds the PKG on every push.
+
+To regenerate the icon and background images, run `python3 tools/make_artwork.py` (needs Pillow).
+
+### Desktop preview
+The UI can be developed on Linux without a PS4 (needs SDL2, FreeType and libcurl):
+
+```bash
+make -f Makefile.pc
+./openworld-preview
+```
+
+Keyboard: arrows = D-pad, Enter = ✕, Esc/Backspace = ○, S = □, T = △, Q/E = L1/R1, PgUp/PgDn = L2/R2, Tab = OPTIONS.
+
+## Project layout
+
+```
+src/
+  app.cpp / app.h        UI, tabs, dialogs, input handling
+  gfx.cpp / gfx.h        2D drawing on the SDL2 software renderer, FreeType text, icons
+  html.cpp / html.h      HTML to reader-view conversion
+  downloads.cpp / .h     background download manager (queue, pause/resume)
+  fs.cpp / fs.h          file manager helpers (list, delete, rename)
+  platform_ps4.cpp       PS4 code: controller, keyboard, HTTP(S), notifications, GoldHEN jailbreak
+  platform_pc.cpp        desktop preview code (SDL2 + libcurl)
+assets/fonts/            Poppins font (SIL Open Font License)
+sce_sys/                 icon0.png, pic0.png, pic1.png
+tools/                   gp4 and artwork generators
+release/                 prebuilt PKG
+```
+
+## Credits and license notes
+
+- Built with the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain).
+- Sandbox escape through the [GoldHEN SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) syscall interface (MIT).
+- Font: [Poppins](https://fonts.google.com/specimen/Poppins), SIL Open Font License (see `assets/fonts/OFL.txt`).
+
+Only download software you have the right to use. This project does not host or link to any copyrighted content.

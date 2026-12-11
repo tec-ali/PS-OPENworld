@@ -1,0 +1,53 @@
+name: Build PKG
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  desktop-preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang libsdl2-dev libfreetype-dev libcurl4-openssl-dev
+      - name: Build desktop preview
+        run: make -f Makefile.pc
+
+  ps4-pkg:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang / lld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+
+      - name: Download OpenOrbis toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/oo" "$RUNNER_TEMP/dl"
+          gh release download --repo OpenOrbis/OpenOrbis-PS4-Toolchain --pattern '*.tar.gz' --dir "$RUNNER_TEMP/dl"
+          tar xzf "$RUNNER_TEMP"/dl/*.tar.gz -C "$RUNNER_TEMP/oo"
+          # the archive may contain a top-level folder
+          ROOT=$(dirname "$(find "$RUNNER_TEMP/oo" -name link.x | head -n1)")
+          echo "OO_PS4_TOOLCHAIN=$ROOT" >> "$GITHUB_ENV"
+          chmod +x "$ROOT"/bin/linux/* || true
+          ls "$ROOT/bin/linux"
+
+      - name: Provide libssl 1.1 for PkgTool.Core
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/libssl.deb" \
+            http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
+          dpkg-deb -x "$RUNNER_TEMP/libssl.deb" "$RUNNER_TEMP/ssl"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ssl/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - name: Build PKG
+        run: make
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWorld-Browser-pkg
+          path: "*.pkg"

@@ -1,0 +1,458 @@
+// PS4 implementation (OpenOrbis SDK). Requires a jailbroken console with GoldHEN.
+#ifdef __PS4__
+
+#include "platform.h"
+#include "util.h"
+
+#include <SDL2/SDL.h>
+
+// The PS4 system library prototypes are declared here instead of using the
+// OpenOrbis <orbis/...> headers, because several SDK releases ship those
+// headers with incomplete (argument-less) declarations.
+extern "C" {
+int32_t  sceSysmoduleLoadModule(uint16_t id);
+int32_t  sceSysmoduleLoadModuleInternal(uint32_t id);
+int32_t  sceUserServiceInitialize(void* params);
+int32_t  sceUserServiceGetInitialUser(int32_t* userId);
+int32_t  scePadInit(void);
+int32_t  scePadOpen(int32_t userId, int32_t type, int32_t index, void* param);
+int32_t  scePadReadState(int32_t handle, void* data);
+int32_t  scePadClose(int32_t handle);
+int32_t  sceCommonDialogInitialize(void);
+int32_t  sceImeDialogInit(const void* param, void* extended);
+int32_t  sceImeDialogGetStatus(void);
+int32_t  sceImeDialogGetResult(void* result);
+int32_t  sceImeDialogTerm(void);
+uint64_t sceKernelGetProcessTime(void);
+int32_t  sceKernelSendNotificationRequest(int32_t device, void* req, size_t size, int32_t blocking);
+int32_t  sceNetInit(void);
+int32_t  sceNetPoolCreate(const char* name, int32_t size, int32_t flags);
+int32_t  sceSslInit(size_t poolSize);
+int32_t  sceHttpInit(int32_t netId, int32_t sslId, size_t poolSize);
+int32_t  sceHttpCreateTemplate(int32_t ctx, const char* userAgent, int32_t httpVer, int32_t autoProxy);
+int32_t  sceHttpDeleteTemplate(int32_t tpl);
+int32_t  sceHttpsSetSslCallback(int32_t id, int32_t (*cb)(int32_t, uint32_t, void* const*, int32_t, void*), void* arg);
+int32_t  sceHttpsDisableOption(int32_t id, uint32_t flags);
+int32_t  sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
+int32_t  sceHttpCreateConnectionWithURL(int32_t tpl, const char* url, bool keepAlive);
+int32_t  sceHttpDeleteConnection(int32_t conn);
+int32_t  sceHttpCreateRequestWithURL(int32_t conn, int32_t method, const char* url, uint64_t contentLength);
+int32_t  sceHttpDeleteRequest(int32_t req);
+int32_t  sceHttpAddRequestHeader(int32_t id, const char* name, const char* value, int32_t mode);
+int32_t  sceHttpSendRequest(int32_t req, const void* data, size_t size);
+int32_t  sceHttpGetStatusCode(int32_t req, int32_t* status);
+int32_t  sceHttpGetAllResponseHeaders(int32_t req, char** header, size_t* size);
+int32_t  sceHttpGetResponseContentLength(int32_t req, int32_t* type, uint64_t* length);
+int32_t  sceHttpReadData(int32_t req, void* data, uint32_t size);
+}
+
+enum : uint32_t {
+    SYSMODULE_INTERNAL_NET           = 0x8000001C,
+    SYSMODULE_INTERNAL_HTTP          = 0x8000000A,
+    SYSMODULE_INTERNAL_SSL           = 0x8000000B,
+    SYSMODULE_INTERNAL_COMMON_DIALOG = 0x80000018,
+    SYSMODULE_IME_DIALOG             = 0x0096,
+    SYSMODULE_FREETYPE_OL            = 0x009A,
+};
+
+enum : uint32_t {
+    PAD_L3 = 0x0002, PAD_R3 = 0x0004, PAD_OPTIONS = 0x0008, PAD_UP = 0x0010, PAD_RIGHT = 0x0020,
+    PAD_DOWN = 0x0040, PAD_LEFT = 0x0080, PAD_L2 = 0x0100, PAD_R2 = 0x0200, PAD_L1 = 0x0400,
+    PAD_R1 = 0x0800, PAD_TRIANGLE = 0x1000, PAD_CIRCLE = 0x2000, PAD_CROSS = 0x4000,
+    PAD_SQUARE = 0x8000, PAD_TOUCH_PAD = 0x100000,
+};
+
+struct PadData {
+    uint32_t buttons;
+    uint8_t  lx, ly, rx, ry;
+    uint8_t  l2, r2;
+    uint16_t padding;
+    float    orientation[4];
+    float    acceleration[3];
+    float    angularVelocity[3];
+    uint8_t  touch[24];
+    uint8_t  connected;
+    uint64_t timestamp;
+    uint8_t  ext[16];
+    uint8_t  count;
+    uint8_t  unknown[15];
+    uint8_t  reserve[64]; // safety margin
+};
+
+struct ImeDialogSetting {
+    int32_t        userId;
+    int32_t        type;
+    uint64_t       supportedLanguages;
+    int32_t        enterLabel;
+    int32_t        inputMethod;
+    void*          filter;
+    uint32_t       option;
+    uint32_t       maxTextLength;
+    uint16_t*      inputTextBuffer;
+    float          posx;
+    float          posy;
+    int32_t        horizontalAlignment;
+    int32_t        verticalAlignment;
+    const uint16_t* placeholder;
+    const uint16_t* title;
+    int8_t         reserved[16];
+};
+
+struct DialogResult {
+    int32_t endstatus;
+    int8_t  reserved[12];
+};
+
+struct NotificationRequest {
+    int32_t       type;
+    int32_t       reqId;
+    int32_t       priority;
+    int32_t       msgId;
+    int32_t       targetId;
+    int32_t       userId;
+    int32_t       unk1;
+    int32_t       unk2;
+    int32_t       appId;
+    int32_t       errorNum;
+    int32_t       unk3;
+    unsigned char useIconImageUri;
+    char          message[1024];
+    char          iconUri[1024];
+    char          unk[1024];
+};
+
+enum { IME_TYPE_DEFAULT = 0, IME_TYPE_URL = 2 };
+enum { IME_ENTER_DEFAULT = 0, IME_ENTER_GO = 3 };
+enum { DIALOG_STATUS_RUNNING = 1 };
+enum { DIALOG_RESULT_OK = 0 };
+enum { HTTP_METHOD_GET = 0, HTTP_VERSION_1_1 = 2, HTTP_CONTENTLEN_EXIST = 0 };
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <string>
+#include <vector>
+
+// ---------------------------------------------------------------------------
+// GoldHEN SDK syscall (syscall 500). Based on the MIT licensed GoldHEN
+// Plugins SDK (https://github.com/GoldHEN/GoldHEN_Plugins_SDK).
+// ---------------------------------------------------------------------------
+extern "C" {
+int* __error(void);
+long ps4_syscall(long num, ...);
+}
+
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".global ps4_syscall\n"
+    "ps4_syscall:\n"
+    "  mov rax, 0\n"
+    "  mov r10, rcx\n"
+    "  syscall\n"
+    "  jb ps4_syscall_err\n"
+    "  ret\n"
+    "ps4_syscall_err:\n"
+    "  push rax\n"
+    "  call __error\n"
+    "  pop rcx\n"
+    "  mov [rax], ecx\n"
+    "  mov rax, -1\n"
+    "  mov rdx, -1\n"
+    "  ret\n"
+    ".att_syntax prefix\n");
+
+struct jailbreak_backup {
+    uint32_t cr_uid;
+    uint32_t cr_ruid;
+    uint32_t cr_rgid;
+    uint32_t cr_groups;
+    uint64_t cr_paid;
+    uint64_t cr_caps[2];
+    void*    cr_prison;
+    void*    fd_cdir;
+    void*    fd_jdir;
+    void*    fd_rdir;
+};
+
+#define GOLDHEN_SDK_CMD_VERSION   0
+#define GOLDHEN_SDK_CMD_JAILBREAK 2
+
+static long goldhenCmd(uint64_t cmd, void* data) { return ps4_syscall(500, cmd, data); }
+
+// ---------------------------------------------------------------------------
+
+static const int SCREEN_W = 1920, SCREEN_H = 1080;
+
+static int32_t     g_userId = -1;
+static int32_t     g_pad = -1;
+static SDL_Window* g_window = nullptr;
+static SDL_Surface* g_surface = nullptr;
+static int         g_httpCtx = -1;
+static jailbreak_backup g_jb;
+
+static int32_t sslCallback(int32_t, uint32_t, void* const*, int32_t, void*) { return 0; }
+
+namespace plat {
+
+uint64_t ticksMs() { return sceKernelGetProcessTime() / 1000; }
+
+bool init()
+{
+    sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_NET);
+    sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_HTTP);
+    sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_SSL);
+    sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_COMMON_DIALOG);
+    sceSysmoduleLoadModule(SYSMODULE_IME_DIALOG);
+    sceSysmoduleLoadModule(SYSMODULE_FREETYPE_OL);
+
+    sceUserServiceInitialize(nullptr);
+    sceUserServiceGetInitialUser(&g_userId);
+    scePadInit();
+    g_pad = scePadOpen(g_userId, 0, 0, nullptr);
+    sceCommonDialogInitialize();
+
+    sceNetInit();
+    int netId = sceNetPoolCreate("owbNet", 64 * 1024, 0);
+    int sslId = sceSslInit(512 * 1024);
+    if (netId >= 0 && sslId >= 0) g_httpCtx = sceHttpInit(netId, sslId, 512 * 1024);
+
+    return SDL_Init(SDL_INIT_VIDEO) == 0;
+}
+
+void shutdown()
+{
+    if (g_pad >= 0) scePadClose(g_pad);
+    SDL_Quit();
+}
+
+SDL_Surface* videoInit(int w, int h)
+{
+    g_window = SDL_CreateWindow("OpenWorld", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, 0);
+    if (!g_window) return nullptr;
+    g_surface = SDL_GetWindowSurface(g_window);
+    return g_surface;
+}
+
+void videoPresent() { SDL_UpdateWindowSurface(g_window); }
+
+uint32_t readButtons()
+{
+    if (g_pad < 0) return 0;
+    PadData d;
+    memset(&d, 0, sizeof(d));
+    if (scePadReadState(g_pad, &d) < 0) return 0;
+    uint32_t b = d.buttons, out = 0;
+    if (b & PAD_UP) out |= BTN_UP;
+    if (b & PAD_DOWN) out |= BTN_DOWN;
+    if (b & PAD_LEFT) out |= BTN_LEFT;
+    if (b & PAD_RIGHT) out |= BTN_RIGHT;
+    if (b & PAD_CROSS) out |= BTN_CROSS;
+    if (b & PAD_CIRCLE) out |= BTN_CIRCLE;
+    if (b & PAD_SQUARE) out |= BTN_SQUARE;
+    if (b & PAD_TRIANGLE) out |= BTN_TRIANGLE;
+    if (b & PAD_L1) out |= BTN_L1;
+    if (b & PAD_R1) out |= BTN_R1;
+    if (b & PAD_L2) out |= BTN_L2;
+    if (b & PAD_R2) out |= BTN_R2;
+    if (b & PAD_OPTIONS) out |= BTN_OPTIONS;
+    if (b & PAD_TOUCH_PAD) out |= BTN_TOUCH;
+    // Left stick acts as a d-pad.
+    if (d.ly < 40) out |= BTN_UP;
+    if (d.ly > 215) out |= BTN_DOWN;
+    if (d.lx < 40) out |= BTN_LEFT;
+    if (d.lx > 215) out |= BTN_RIGHT;
+    return out;
+}
+
+bool quitRequested() { return false; }
+
+static std::vector<uint16_t> toUtf16(const std::string& s)
+{
+    std::vector<uint16_t> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        unsigned char c = (unsigned char)s[i];
+        uint32_t cp = c;
+        int extra = 0;
+        if (c >= 0xF0) { cp = c & 0x07; extra = 3; }
+        else if (c >= 0xE0) { cp = c & 0x0F; extra = 2; }
+        else if (c >= 0xC0) { cp = c & 0x1F; extra = 1; }
+        for (int k = 1; k <= extra && i + k < s.size(); k++) cp = (cp << 6) | (s[i + k] & 0x3F);
+        i += extra + 1;
+        if (cp >= 0x10000) {
+            cp -= 0x10000;
+            out.push_back((uint16_t)(0xD800 + (cp >> 10)));
+            out.push_back((uint16_t)(0xDC00 + (cp & 0x3FF)));
+        } else {
+            out.push_back((uint16_t)cp);
+        }
+    }
+    out.push_back(0);
+    return out;
+}
+
+static std::string fromUtf16(const uint16_t* s)
+{
+    std::string out;
+    for (size_t i = 0; s[i]; i++) {
+        uint32_t cp = s[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && s[i + 1] >= 0xDC00 && s[i + 1] < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (s[i + 1] - 0xDC00);
+            i++;
+        }
+        if (cp < 0x80) out += (char)cp;
+        else if (cp < 0x800) { out += (char)(0xC0 | (cp >> 6)); out += (char)(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) {
+            out += (char)(0xE0 | (cp >> 12)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F));
+        } else {
+            out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F));
+            out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    return out;
+}
+
+bool textInput(const std::string& title, const std::string& initial, std::string& out, bool urlKeyboard,
+               const std::function<void()>& frame)
+{
+    static uint16_t buffer[1024];
+    std::vector<uint16_t> init = toUtf16(initial);
+    memset(buffer, 0, sizeof(buffer));
+    for (size_t i = 0; i < init.size() && i < 1023; i++) buffer[i] = init[i];
+    std::vector<uint16_t> wtitle = toUtf16(title);
+
+    ImeDialogSetting p;
+    memset(&p, 0, sizeof(p));
+    p.userId = g_userId;
+    p.type = urlKeyboard ? IME_TYPE_URL : IME_TYPE_DEFAULT;
+    p.enterLabel = urlKeyboard ? IME_ENTER_GO : IME_ENTER_DEFAULT;
+    p.maxTextLength = 1000;
+    p.inputTextBuffer = buffer;
+    p.posx = SCREEN_W / 2.0f;
+    p.posy = SCREEN_H / 2.0f;
+    p.horizontalAlignment = 1; // center
+    p.verticalAlignment = 1;   // center
+    p.title = wtitle.data();
+
+    if (sceImeDialogInit(&p, nullptr) < 0) return false;
+    while (sceImeDialogGetStatus() == DIALOG_STATUS_RUNNING) frame();
+
+    DialogResult res;
+    memset(&res, 0, sizeof(res));
+    sceImeDialogGetResult(&res);
+    sceImeDialogTerm();
+    if (res.endstatus != DIALOG_RESULT_OK) return false;
+    out = fromUtf16(buffer);
+    return true;
+}
+
+void notify(const std::string& msg)
+{
+    NotificationRequest req;
+    memset(&req, 0, sizeof(req));
+    req.type = 0; // NotificationRequest
+    req.targetId = -1;
+    req.useIconImageUri = 1;
+    strncpy(req.message, msg.c_str(), sizeof(req.message) - 1);
+    strncpy(req.iconUri, "cxml://psnotification/tex_icon_system", sizeof(req.iconUri) - 1);
+    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+}
+
+bool jailbreak(std::string& status)
+{
+    long ver = goldhenCmd(GOLDHEN_SDK_CMD_VERSION, nullptr);
+    if (ver == -1) {
+        status = "GoldHEN not detected - running sandboxed";
+        return false;
+    }
+    memset(&g_jb, 0, sizeof(g_jb));
+    if (goldhenCmd(GOLDHEN_SDK_CMD_JAILBREAK, &g_jb) != 0) {
+        status = "GoldHEN jailbreak call failed";
+        return false;
+    }
+    DIR* d = opendir("/system");
+    if (!d) {
+        status = "Jailbreak applied, but /system is not readable";
+        return false;
+    }
+    closedir(d);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "Full access via GoldHEN SDK %lx.%02lx", (ver >> 8) & 0xFF, ver & 0xFF);
+    status = buf;
+    return true;
+}
+
+std::string assetDir() { return "/app0/assets"; }
+std::string configDir() { return "/data/OpenWorldBrowser"; }
+std::string defaultPkgDir() { return "/data/pkg"; }
+
+bool httpGet(const std::string& url, int64_t offset, const std::function<bool(const HttpInfo&)>& onHeader,
+             const std::function<bool(const void*, size_t)>& onData, std::string& error)
+{
+    if (g_httpCtx < 0) { error = "Network library not initialised"; return false; }
+    char msg[96];
+    bool ok = false;
+    int tpl = -1, conn = -1, req = -1;
+    std::vector<uint8_t> buf;
+
+    tpl = sceHttpCreateTemplate(g_httpCtx, "Mozilla/5.0 (PlayStation 4) OpenWorldBrowser/1.0",
+                                HTTP_VERSION_1_1, 1);
+    if (tpl < 0) { snprintf(msg, sizeof(msg), "HTTP template error 0x%08X", tpl); error = msg; return false; }
+    sceHttpsSetSslCallback(tpl, sslCallback, nullptr);
+    sceHttpsDisableOption(tpl, 0x01 /* server certificate verification */);
+    sceHttpSetConnectTimeOut(tpl, 20 * 1000 * 1000);
+
+    do {
+        conn = sceHttpCreateConnectionWithURL(tpl, url.c_str(), true);
+        if (conn < 0) { snprintf(msg, sizeof(msg), "Invalid address (0x%08X)", conn); error = msg; break; }
+        req = sceHttpCreateRequestWithURL(conn, HTTP_METHOD_GET, url.c_str(), 0);
+        if (req < 0) { snprintf(msg, sizeof(msg), "Request error 0x%08X", req); error = msg; break; }
+        if (offset > 0) {
+            char range[64];
+            snprintf(range, sizeof(range), "bytes=%lld-", (long long)offset);
+            sceHttpAddRequestHeader(req, "Range", range, 0);
+        }
+        int rc = sceHttpSendRequest(req, nullptr, 0);
+        if (rc < 0) { snprintf(msg, sizeof(msg), "Could not connect (0x%08X)", rc); error = msg; break; }
+
+        HttpInfo info;
+        int32_t status = 0;
+        sceHttpGetStatusCode(req, &status);
+        info.status = status;
+
+        char* hdr = nullptr;
+        size_t hdrSize = 0;
+        std::string headers;
+        if (sceHttpGetAllResponseHeaders(req, &hdr, &hdrSize) >= 0 && hdr) headers.assign(hdr, hdrSize);
+        info.contentType = util::headerValue(headers, "Content-Type");
+        info.fileName = util::fileNameFromContentDisposition(util::headerValue(headers, "Content-Disposition"));
+        info.totalSize = util::totalFromContentRange(util::headerValue(headers, "Content-Range"));
+
+        int32_t lenType = 0;
+        uint64_t len = 0;
+        if (sceHttpGetResponseContentLength(req, &lenType, &len) >= 0 && lenType == HTTP_CONTENTLEN_EXIST)
+            info.length = (int64_t)len;
+
+        if (!onHeader(info)) break;
+
+        buf.resize(256 * 1024);
+        bool aborted = false;
+        for (;;) {
+            int n = sceHttpReadData(req, buf.data(), (uint32_t)buf.size());
+            if (n < 0) { snprintf(msg, sizeof(msg), "Connection lost (0x%08X)", n); error = msg; aborted = true; break; }
+            if (n == 0) break;
+            if (!onData(buf.data(), (size_t)n)) { aborted = true; break; }
+        }
+        ok = !aborted;
+    } while (false);
+
+    if (req >= 0) sceHttpDeleteRequest(req);
+    if (conn >= 0) sceHttpDeleteConnection(conn);
+    if (tpl >= 0) sceHttpDeleteTemplate(tpl);
+    return ok;
+}
+
+} // namespace plat
+
+#endif // __PS4__

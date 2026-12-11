@@ -1,0 +1,14 @@
+# Desktop preview build (Linux/macOS) for developing the UI without a PS4.
+#   make -f Makefile.pc && ./openworld-preview
+CXX      ?= clang++
+CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter
+CXXFLAGS += $(shell pkg-config --cflags sdl2 freetype2 libcurl)
+LDLIBS   += $(shell pkg-config --libs sdl2 freetype2 libcurl) -lpthread
+
+SRCS := $(filter-out src/platform_ps4.cpp,$(wildcard src/*.cpp))
+
+openworld-preview: $(SRCS) $(wildcard src/*.h)
+	$(CXX) $(CXXFLAGS) -o $@ $(SRCS) $(LDLIBS)
+
+clean:
+	rm -f openworld-preview
