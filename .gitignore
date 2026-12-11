@@ -1,3 +1,4 @@
 build/
 /openworld-preview
 /*.pkg
+/eboot.bin
