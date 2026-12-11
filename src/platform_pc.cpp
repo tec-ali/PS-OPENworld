@@ -91,6 +91,7 @@ static uint32_t keyToButton(SDL_Keycode k)
     case SDLK_PAGEUP: return BTN_L2;
     case SDLK_PAGEDOWN: return BTN_R2;
     case SDLK_TAB: return BTN_OPTIONS;
+    case SDLK_w: return BTN_TOUCH;
     default: return 0;
     }
 }
@@ -100,7 +101,7 @@ static uint32_t tokenToButton(const std::string& t)
     static const struct { const char* n; uint32_t b; } map[] = {
         {"up", BTN_UP}, {"down", BTN_DOWN}, {"left", BTN_LEFT}, {"right", BTN_RIGHT},
         {"cross", BTN_CROSS}, {"circle", BTN_CIRCLE}, {"square", BTN_SQUARE}, {"triangle", BTN_TRIANGLE},
-        {"l1", BTN_L1}, {"r1", BTN_R1}, {"l2", BTN_L2}, {"r2", BTN_R2}, {"options", BTN_OPTIONS},
+        {"l1", BTN_L1}, {"r1", BTN_R1}, {"l2", BTN_L2}, {"r2", BTN_R2}, {"options", BTN_OPTIONS}, {"touch", BTN_TOUCH},
     };
     for (auto& m : map) if (t == m.n) return m.b;
     return 0;
@@ -129,6 +130,14 @@ uint32_t readButtons()
 }
 
 bool quitRequested() { return g_quit; }
+
+bool showWebPage(const std::string& url, const std::function<void()>& frame, std::string& error)
+{
+    frame();
+    std::cout << "[web view] " << url << std::endl;
+    error = "The web view is only available on the PS4";
+    return false;
+}
 
 bool textInput(const std::string& title, const std::string& initial, std::string& out, bool,
                const std::function<void()>& frame)

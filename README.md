@@ -31,6 +31,7 @@ It combines three tools in one controller-friendly interface:
 ### Browser
 - Enter an address or a search term with the on-screen keyboard (search uses DuckDuckGo Lite).
 - Pages are shown in a clean **reader view**: headings, text and links, made for controller navigation. The D-pad jumps from link to link.
+- **Show the real website**: press the TOUCHPAD button (or OPTIONS → *Show website in the system browser*) to open the page in the console's own web browser engine, with images, layout and JavaScript. Close it to return to the link view, where the page's PKG links can be downloaded.
 - `.pkg` links are highlighted in green and open a download dialog that shows where the file will be saved.
 - **Download all PKG files** on a page with one action (OPTIONS menu).
 - HTTP and HTTPS, redirects, file names from `Content-Disposition`.
@@ -67,12 +68,13 @@ It combines three tools in one controller-friendly interface:
 | ○ Circle | Back / stop loading | – | Up one level |
 | □ Square | Download link as file | Cancel / delete file | Delete |
 | △ Triangle | Enter address or search | Remove from list | Actions menu |
+| TOUCHPAD | Show the real website (system browser view) | – | – |
 | OPTIONS | Page menu (bookmark, download all PKGs …) | Clear finished | Refresh |
 
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.2.1.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.3.0.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 
@@ -92,7 +94,7 @@ Then open `http://<your-PC-IP>:8000` in OpenWorld. The folder listing appears as
 
 ## Limitations
 
-- The browser shows pages as a **reader view** (text and links). It does not run JavaScript or show images, so websites that build their download links with JavaScript will not work. Directory listings, file mirrors and normal HTML pages work well.
+- The link view shows pages as a **reader view** (text and links) and does not run JavaScript. To see a page as it really looks, use the website view (TOUCHPAD). Downloads only work from the link view: links you follow inside the website view are not seen by the app, and the system browser cannot save .pkg files. Directory listings, file mirrors and normal HTML pages work well.
 - Keep the app open while downloads are running. If the console goes into rest mode or the app is closed, paused downloads can be resumed the next time (if the server supports range requests).
 - Deleting files in system folders can break your console. The app warns you, but it does not stop you.
 

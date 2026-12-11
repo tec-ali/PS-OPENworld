@@ -31,7 +31,7 @@ enum Icon {
 };
 
 enum PadGlyph { GLYPH_CROSS, GLYPH_CIRCLE, GLYPH_SQUARE, GLYPH_TRIANGLE, GLYPH_L1, GLYPH_R1,
-                GLYPH_L2, GLYPH_R2, GLYPH_OPTIONS, GLYPH_DPAD };
+                GLYPH_L2, GLYPH_R2, GLYPH_OPTIONS, GLYPH_DPAD, GLYPH_TOUCH };
 
 class Gfx {
 public:

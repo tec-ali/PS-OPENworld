@@ -4,7 +4,7 @@
 # Produces IV0000-OPWB00001_00-OPENWORLDBROWSER.pkg
 
 TITLE       := OpenWorld Browser
-VERSION := 01.21
+VERSION := 01.30
 TITLE_ID    := OPWB00001
 CONTENT_ID  := IV0000-OPWB00001_00-OPENWORLDBROWSER
 
@@ -28,7 +28,7 @@ PKGTOOL     := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLS)/PkgTool.Core
 
 LIBS        := -lc -lkernel -lc++ -lSDL2 -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService \
                -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceImeDialog \
-               -lSceCommonDialog -lSceSystemService
+               -lSceCommonDialog -lSceSystemService -lSceWebBrowserDialog
 
 CXXFLAGS    := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -std=gnu++17 -O2 -D__PS4__ \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include/c++/v1 -isystem $(TOOLCHAIN)/include \

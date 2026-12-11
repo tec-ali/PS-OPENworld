@@ -659,7 +659,7 @@ int Gfx::hint(PadGlyph g, const std::string& label, int x, int cy, Color textCol
         break;
     }
     default: {
-        const char* txt = g == GLYPH_L1 ? "L1" : g == GLYPH_R1 ? "R1" : g == GLYPH_L2 ? "L2" : g == GLYPH_R2 ? "R2" : "OPTIONS";
+        const char* txt = g == GLYPH_L1 ? "L1" : g == GLYPH_R1 ? "R1" : g == GLYPH_L2 ? "L2" : g == GLYPH_R2 ? "R2" : g == GLYPH_TOUCH ? "TOUCHPAD" : "OPTIONS";
         int tw = textWidth(txt, 17, FONT_BOLD);
         w = tw + 22;
         fillRoundRect(x, cy - r, w, r * 2, 9, bg);

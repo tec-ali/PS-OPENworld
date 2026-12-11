@@ -13,7 +13,7 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.2.1"
+#define APP_VERSION "1.3.0"
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {
@@ -76,6 +76,7 @@ private:
     void requestDownload(const std::string& url, const std::string& name, int64_t size);
     void startDownload(const std::string& url, const std::string& name);
     void browserMenu();
+    void showWebsite(const std::string& url);
     std::string targetDirFor(const std::string& name);
     int  nextSelectable(int from, int dir);
 

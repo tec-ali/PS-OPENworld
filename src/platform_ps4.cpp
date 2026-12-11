@@ -23,6 +23,11 @@ int32_t  scePadOpen(int32_t userId, int32_t type, int32_t index, void* param);
 int32_t  scePadReadState(int32_t handle, void* data);
 int32_t  scePadClose(int32_t handle);
 int32_t  sceCommonDialogInitialize(void);
+int32_t  sceWebBrowserDialogInitialize(void);
+int32_t  sceWebBrowserDialogTerminate(void);
+int32_t  sceWebBrowserDialogOpen(const void* param);
+int32_t  sceWebBrowserDialogUpdateStatus(void);
+int32_t  sceWebBrowserDialogGetResult(void* result);
 int32_t  sceSystemServiceParamGetInt(int32_t paramId, int32_t* value);
 int32_t  sceSystemServiceHideSplashScreen(void);
 int32_t  sceImeDialogInit(const void* param, void* extended);
@@ -473,6 +478,98 @@ bool textInput(const std::string& title, const std::string& initial, std::string
     sceImeDialogTerm();
     if (res.endstatus != DIALOG_RESULT_OK) return false;
     out = fromUtf16(buffer);
+    return true;
+}
+
+// --- System web browser dialog --------------------------------------------
+// Parameter layout of SceWebBrowserDialogParam (328 bytes). `mode` must be
+// set (1 = default full-screen browser), otherwise the dialog rejects the
+// parameter block with SCE_COMMON_DIALOG_ERROR_PARAM_INVALID.
+struct CommonDialogBaseParam {
+    size_t   size;
+    uint8_t  reserved[36];
+    uint32_t magic;
+} __attribute__((aligned(8)));
+
+struct WebBrowserDialogParam {
+    CommonDialogBaseParam base;   // 0
+    size_t      size;             // 48
+    int32_t     mode;             // 56
+    int32_t     userId;           // 60
+    const char* url;              // 64
+    void*       callbackInitParam;// 72
+    uint16_t    width, height, positionX, positionY; // 80
+    uint32_t    parts;            // 88
+    uint16_t    headerWidth, headerPositionX, headerPositionY, pad0; // 92
+    uint32_t    control;          // 100
+    void*       imeParam;         // 104
+    void*       webViewParam;     // 112
+    uint32_t    animation;        // 120
+    uint8_t     reserved[202];    // 124
+    uint16_t    tail;             // 326
+};
+static_assert(sizeof(CommonDialogBaseParam) == 48, "base param size");
+static_assert(sizeof(WebBrowserDialogParam) == 328, "web browser dialog param size");
+
+struct WebBrowserDialogResult {
+    int32_t result;
+    char    reserved[32];
+};
+
+enum { CD_STATUS_NONE = 0, CD_STATUS_INITIALIZED = 1, CD_STATUS_RUNNING = 2, CD_STATUS_FINISHED = 3 };
+static const uint32_t COMMON_DIALOG_MAGIC = 0xC0D1A109;
+static const uint16_t SYSMODULE_WEB_BROWSER_DIALOG = 0x00AB;
+
+bool showWebPage(const std::string& url, const std::function<void()>& frame, std::string& error)
+{
+    char msg[96];
+    static bool moduleLoaded = false;
+    if (!moduleLoaded) {
+        int rc = sceSysmoduleLoadModule(SYSMODULE_WEB_BROWSER_DIALOG);
+        if (rc < 0) {
+            snprintf(msg, sizeof(msg), "Web view module error 0x%08X", (unsigned)rc);
+            error = msg;
+            return false;
+        }
+        moduleLoaded = true;
+    }
+    startup::crumb("web view init");
+    sceWebBrowserDialogInitialize(); // may report "already initialised"
+
+    WebBrowserDialogParam p;
+    memset(&p, 0, sizeof(p));
+    p.base.size = sizeof(p.base);
+    p.base.magic = (uint32_t)(COMMON_DIALOG_MAGIC + (uint64_t)(uintptr_t)&p);
+    p.size = sizeof(p);
+    p.mode = 1;
+    p.userId = g_userId;
+    p.url = url.c_str();
+
+    startup::crumb("web view open " + util::urlHost(url));
+    int rc = sceWebBrowserDialogOpen(&p);
+    if (rc < 0) {
+        snprintf(msg, sizeof(msg), "Web view error 0x%08X", (unsigned)rc);
+        error = msg;
+        sceWebBrowserDialogTerminate();
+        return false;
+    }
+
+    startup::crumb("web view running");
+    uint64_t opened = ticksMs();
+    bool sawRunning = false;
+    for (;;) {
+        int st = sceWebBrowserDialogUpdateStatus();
+        if (st == CD_STATUS_RUNNING) sawRunning = true;
+        if (st == CD_STATUS_FINISHED || st == CD_STATUS_NONE || st < 0) break;
+        // Never got going: don't keep the app blocked.
+        if (!sawRunning && ticksMs() - opened > 15000) break;
+        frame();
+    }
+    WebBrowserDialogResult res;
+    memset(&res, 0, sizeof(res));
+    sceWebBrowserDialogGetResult(&res);
+    sceWebBrowserDialogTerminate();
+    startup::crumb("web view closed");
     return true;
 }
 

@@ -298,6 +298,22 @@ void App::toast(const std::string& text, Color color, Icon icon)
     dirty_ = true;
 }
 
+void App::showWebsite(const std::string& url)
+{
+    std::string err;
+    bool ok = plat::showWebPage(url, [this]() {
+        render();
+        plat::videoPresent();
+        plat::sleepMs(16);
+    }, err);
+    held_ = plat::readButtons(); // swallow the button used to close the dialog
+    dirty_ = true;
+    if (!ok)
+        toast(T("Could not open the web view") + (err.empty() ? "" : " (" + err + ")"), theme::red, ICON_WARN);
+    else if (page_.pkgCount > 0)
+        toast(T("Back in the link view: PKG links on this page can be downloaded here."), theme::accent, ICON_DOWNLOAD);
+}
+
 bool App::askText(const std::string& title, const std::string& initial, std::string& out, bool url)
 {
     bool r = plat::textInput(title, initial, out, url, [this]() {
@@ -581,6 +597,7 @@ void App::browserMenu()
 {
     std::vector<std::string> opts;
     std::vector<int> ids;
+    if (!isHome_) { opts.push_back(T("Show website in the system browser")); ids.push_back(5); }
     if (!isHome_) { opts.push_back(T("Reload page")); ids.push_back(0); }
     if (!isHome_) { opts.push_back(T("Add bookmark")); ids.push_back(1); }
     if (page_.pkgCount > 0) { opts.push_back(TF("Download all {1} PKG files on this page", std::to_string(page_.pkgCount))); ids.push_back(2); }
@@ -592,6 +609,7 @@ void App::browserMenu()
         if (r < 0) return;
         switch (ids[r]) {
         case 0: navigate(page_.url, false); break;
+        case 5: showWebsite(page_.url); break;
         case 1:
             bookmarks_.push_back({page_.title.empty() ? page_.url : page_.title, page_.url});
             saveBookmarks();
@@ -652,6 +670,7 @@ void App::browserInput(uint32_t p)
             requestDownload(page_.blocks[sel_].href, "", -1);
     }
     if (p & BTN_OPTIONS) browserMenu();
+    if ((p & BTN_TOUCH) && !isHome_ && !loading_) showWebsite(page_.url);
     if (p & BTN_CIRCLE) {
         if (loading_) { loadToken_++; loading_ = false; toast(T("Loading cancelled"), theme::orange, ICON_WARN); }
         else if (!history_.empty()) {
@@ -1107,6 +1126,7 @@ void App::renderFooter()
             bool pkg = link && page_.blocks[sel_].isPkg;
             if (link) hint(GLYPH_CROSS, pkg ? T("Download PKG") : T("Open link"));
             if (link && !pkg) hint(GLYPH_SQUARE, T("Download link"));
+            if (!isHome_ && !loading_) hint(GLYPH_TOUCH, T("Show website"));
             hint(GLYPH_TRIANGLE, T("Address / Search"));
             hint(GLYPH_CIRCLE, loading_ ? T("Stop loading") : T("Back"));
             hint(GLYPH_OPTIONS, T("Page options"));
@@ -1139,6 +1159,11 @@ void App::renderFooter()
     Color c = fullAccess_ ? theme::green : theme::orange;
     int tw = gfx_.textWidth(s, 20, FONT_SEMIBOLD);
     int rx = W - MARGIN - tw;
+    if (x > rx - 50) {
+        // Not enough room next to the button hints: show only the icon.
+        gfx_.icon(fullAccess_ ? ICON_UNLOCK : ICON_LOCK, W - MARGIN - 12, cy, 22, c);
+        return;
+    }
     gfx_.drawText(s, rx, cy - gfx_.lineHeight(20, FONT_SEMIBOLD) / 2, 20, FONT_SEMIBOLD, c);
     gfx_.icon(fullAccess_ ? ICON_UNLOCK : ICON_LOCK, rx - 26, cy, 22, c);
 }
