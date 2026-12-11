@@ -54,11 +54,18 @@ struct Gfx::FaceInfo {
 
 bool Gfx::init(SDL_Surface* target, const std::string& fontDir)
 {
-    ren_ = SDL_CreateSoftwareRenderer(target);
-    if (!ren_) return false;
+    if (!target || target->format->BytesPerPixel != 4) {
+        SDL_SetError("unsupported window surface format");
+        return false;
+    }
+    surf_ = target;
     w_ = target->w;
     h_ = target->h;
-    SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
+    rs_ = target->format->Rshift;
+    gs_ = target->format->Gshift;
+    bs_ = target->format->Bshift;
+    amask_ = target->format->Amask;
+    clearClip();
 
     fontPaths_ = {fontDir + "/Poppins-Regular.ttf", fontDir + "/Poppins-SemiBold.ttf",
                   fontDir + "/Poppins-Bold.ttf"};
@@ -68,9 +75,9 @@ bool Gfx::init(SDL_Surface* target, const std::string& fontDir)
 
 void Gfx::shutdown()
 {
-    for (auto& g : glyphs_) if (g.second.tex) SDL_DestroyTexture(g.second.tex);
+    for (auto& g : glyphs_) delete g.second.tex;
     glyphs_.clear();
-    for (auto& c : circles_) SDL_DestroyTexture(c.second);
+    for (auto& c : circles_) delete c.second;
     circles_.clear();
     for (auto& f : faces_) delete f.second;
     faces_.clear();
@@ -79,8 +86,7 @@ void Gfx::shutdown()
         fonts_[i] = nullptr;
         fontData_[i].clear();
     }
-    if (ren_) SDL_DestroyRenderer(ren_);
-    ren_ = nullptr;
+    surf_ = nullptr;
 }
 
 void* Gfx::font(int f)
@@ -161,31 +167,28 @@ const Gfx::Glyph& Gfx::glyph(FontId f, int size, uint32_t cp)
         if (g.w > 0 && g.h > 0) {
             std::vector<unsigned char> bmp((size_t)g.w * g.h);
             stbtt_MakeGlyphBitmap(info, bmp.data(), g.w, g.h, g.w, fi->scale, fi->scale, idx);
-            g.tex = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, g.w, g.h);
-            if (g.tex) {
-                std::vector<uint32_t> px((size_t)g.w * g.h);
-                for (size_t i = 0; i < px.size(); i++) px[i] = ((uint32_t)bmp[i] << 24) | 0xFFFFFF;
-                SDL_UpdateTexture(g.tex, nullptr, px.data(), g.w * 4);
-                SDL_SetTextureBlendMode(g.tex, SDL_BLENDMODE_BLEND);
-            }
+            g.tex = new AlphaTex();
+            g.tex->w = g.w;
+            g.tex->h = g.h;
+            g.tex->a.swap(bmp);
         }
     }
     return glyphs_[key] = g;
 }
 
 // Anti-aliased disc (thickness 0) or ring texture of radius r, white with alpha.
-SDL_Texture* Gfx::circleTex(int key)
+Gfx::AlphaTex* Gfx::circleTex(int key)
 {
     auto it = circles_.find(key);
     if (it != circles_.end()) return it->second;
     int r = key & 0xFFFF;
     int t = key >> 16;
     int d = r * 2;
-    SDL_Texture* tex = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, d, d);
-    if (!tex) return nullptr;
-    std::vector<uint32_t> px((size_t)d * d);
+    AlphaTex* tex = new AlphaTex();
+    tex->w = tex->h = d;
+    tex->a.resize((size_t)d * d);
     // Analytic anti-aliasing: one distance per pixel, coverage from the
-    // distance to the edge. Cheap enough for large radii on the console.
+    // distance to the edge.
     float outer = (float)r, inner = t > 0 ? (float)(r - t) : -1.f;
     for (int y = 0; y < d; y++) {
         float fy = y + 0.5f - r;
@@ -194,39 +197,82 @@ SDL_Texture* Gfx::circleTex(int key)
             float dist = sqrtf(fx * fx + fy * fy);
             float cov = std::min(1.f, std::max(0.f, outer - dist + 0.5f));
             if (inner >= 0) cov *= std::min(1.f, std::max(0.f, dist - inner + 0.5f));
-            uint32_t a = (uint32_t)(cov * 255.f + 0.5f);
-            px[(size_t)y * d + x] = (a << 24) | 0xFFFFFF;
+            tex->a[(size_t)y * d + x] = (uint8_t)(cov * 255.f + 0.5f);
         }
     }
-    SDL_UpdateTexture(tex, nullptr, px.data(), d * 4);
-    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
     circles_[key] = tex;
     return tex;
 }
 
-static void setColor(SDL_Renderer* r, Color c)
+void Gfx::blendSpan(uint32_t* row, int n, Color c, int alpha)
 {
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    if (alpha <= 0) return;
+    uint32_t cr = c.r, cg = c.g, cb = c.b;
+    if (alpha >= 255) {
+        uint32_t v = (cr << rs_) | (cg << gs_) | (cb << bs_) | amask_;
+        for (int i = 0; i < n; i++) row[i] = v;
+        return;
+    }
+    uint32_t ia = 255 - (uint32_t)alpha;
+    for (int i = 0; i < n; i++) {
+        uint32_t p = row[i];
+        uint32_t r = (((p >> rs_) & 0xFF) * ia + cr * alpha + 127) / 255;
+        uint32_t g = (((p >> gs_) & 0xFF) * ia + cg * alpha + 127) / 255;
+        uint32_t b = (((p >> bs_) & 0xFF) * ia + cb * alpha + 127) / 255;
+        row[i] = (r << rs_) | (g << gs_) | (b << bs_) | amask_;
+    }
 }
 
-static void texColor(SDL_Texture* t, Color c)
+void Gfx::blit(const AlphaTex* t, int sx, int sy, int dx, int dy, int w, int h, Color c)
 {
-    SDL_SetTextureColorMod(t, c.r, c.g, c.b);
-    SDL_SetTextureAlphaMod(t, c.a);
+    if (!t || !surf_ || c.a == 0) return;
+    // clip against the texture
+    if (sx < 0) { w += sx; dx -= sx; sx = 0; }
+    if (sy < 0) { h += sy; dy -= sy; sy = 0; }
+    w = std::min(w, t->w - sx);
+    h = std::min(h, t->h - sy);
+    // clip against the clip rectangle
+    int x0 = std::max(dx, clipX_), y0 = std::max(dy, clipY_);
+    int x1 = std::min(dx + w, clipX_ + clipW_), y1 = std::min(dy + h, clipY_ + clipH_);
+    if (x0 >= x1 || y0 >= y1) return;
+    uint8_t* base = (uint8_t*)surf_->pixels;
+    uint32_t cr = c.r, cg = c.g, cb = c.b, ca = c.a;
+    for (int y = y0; y < y1; y++) {
+        uint32_t* row = (uint32_t*)(base + (size_t)y * surf_->pitch);
+        const uint8_t* src = &t->a[(size_t)(sy + y - dy) * t->w + (sx + x0 - dx)];
+        for (int x = x0; x < x1; x++, src++) {
+            uint32_t a = *src;
+            if (!a) continue;
+            a = (a * ca + 127) / 255;
+            uint32_t p = row[x];
+            if (a >= 255) {
+                row[x] = (cr << rs_) | (cg << gs_) | (cb << bs_) | amask_;
+                continue;
+            }
+            uint32_t ia = 255 - a;
+            uint32_t r = (((p >> rs_) & 0xFF) * ia + cr * a + 127) / 255;
+            uint32_t g = (((p >> gs_) & 0xFF) * ia + cg * a + 127) / 255;
+            uint32_t b = (((p >> bs_) & 0xFF) * ia + cb * a + 127) / 255;
+            row[x] = (r << rs_) | (g << gs_) | (b << bs_) | amask_;
+        }
+    }
 }
 
 void Gfx::clear(Color c)
 {
-    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, 255);
-    SDL_RenderClear(ren_);
+    if (!surf_) return;
+    for (int y = 0; y < h_; y++)
+        blendSpan((uint32_t*)((uint8_t*)surf_->pixels + (size_t)y * surf_->pitch), w_, Color(c.r, c.g, c.b), 255);
 }
 
 void Gfx::fillRect(int x, int y, int w, int h, Color c)
 {
     if (w <= 0 || h <= 0 || c.a == 0) return;
-    setColor(ren_, c);
-    SDL_Rect rc = {x, y, w, h};
-    SDL_RenderFillRect(ren_, &rc);
+    int x0 = std::max(x, clipX_), y0 = std::max(y, clipY_);
+    int x1 = std::min(x + w, clipX_ + clipW_), y1 = std::min(y + h, clipY_ + clipH_);
+    if (!surf_ || x0 >= x1 || y0 >= y1) return;
+    for (int yy = y0; yy < y1; yy++)
+        blendSpan((uint32_t*)((uint8_t*)surf_->pixels + (size_t)yy * surf_->pitch) + x0, x1 - x0, c, c.a);
 }
 
 void Gfx::fillRoundRect(int x, int y, int w, int h, int r, Color c)
@@ -234,14 +280,12 @@ void Gfx::fillRoundRect(int x, int y, int w, int h, int r, Color c)
     if (w <= 0 || h <= 0 || c.a == 0) return;
     r = std::min(r, std::min(w / 2, h / 2));
     if (r <= 0) { fillRect(x, y, w, h, c); return; }
-    SDL_Texture* t = circleTex(r);
+    AlphaTex* t = circleTex(r);
     if (t) {
-        texColor(t, c);
-        SDL_Rect s, d;
-        s = {0, 0, r, r};     d = {x, y, r, r};                 SDL_RenderCopy(ren_, t, &s, &d);
-        s = {r, 0, r, r};     d = {x + w - r, y, r, r};         SDL_RenderCopy(ren_, t, &s, &d);
-        s = {0, r, r, r};     d = {x, y + h - r, r, r};         SDL_RenderCopy(ren_, t, &s, &d);
-        s = {r, r, r, r};     d = {x + w - r, y + h - r, r, r}; SDL_RenderCopy(ren_, t, &s, &d);
+        blit(t, 0, 0, x, y, r, r, c);
+        blit(t, r, 0, x + w - r, y, r, r, c);
+        blit(t, 0, r, x, y + h - r, r, r, c);
+        blit(t, r, r, x + w - r, y + h - r, r, r, c);
     }
     fillRect(x + r, y, w - 2 * r, h, c);
     fillRect(x, y + r, r, h - 2 * r, c);
@@ -259,14 +303,12 @@ void Gfx::strokeRoundRect(int x, int y, int w, int h, int r, int th, Color c)
         fillRect(x + w - th, y + th, th, h - 2 * th, c);
         return;
     }
-    SDL_Texture* t = circleTex(r | (th << 16));
+    AlphaTex* t = circleTex(r | (th << 16));
     if (t) {
-        texColor(t, c);
-        SDL_Rect s, d;
-        s = {0, 0, r, r};     d = {x, y, r, r};                 SDL_RenderCopy(ren_, t, &s, &d);
-        s = {r, 0, r, r};     d = {x + w - r, y, r, r};         SDL_RenderCopy(ren_, t, &s, &d);
-        s = {0, r, r, r};     d = {x, y + h - r, r, r};         SDL_RenderCopy(ren_, t, &s, &d);
-        s = {r, r, r, r};     d = {x + w - r, y + h - r, r, r}; SDL_RenderCopy(ren_, t, &s, &d);
+        blit(t, 0, 0, x, y, r, r, c);
+        blit(t, r, 0, x + w - r, y, r, r, c);
+        blit(t, 0, r, x, y + h - r, r, r, c);
+        blit(t, r, r, x + w - r, y + h - r, r, r, c);
     }
     fillRect(x + r, y, w - 2 * r, th, c);
     fillRect(x + r, y + h - th, w - 2 * r, th, c);
@@ -277,21 +319,15 @@ void Gfx::strokeRoundRect(int x, int y, int w, int h, int r, int th, Color c)
 void Gfx::fillCircle(int cx, int cy, int r, Color c)
 {
     if (r <= 0) return;
-    SDL_Texture* t = circleTex(r);
-    if (!t) return;
-    texColor(t, c);
-    SDL_Rect d = {cx - r, cy - r, r * 2, r * 2};
-    SDL_RenderCopy(ren_, t, nullptr, &d);
+    AlphaTex* t = circleTex(r);
+    blit(t, 0, 0, cx - r, cy - r, r * 2, r * 2, c);
 }
 
 void Gfx::strokeCircle(int cx, int cy, int r, int th, Color c)
 {
     if (r <= 0) return;
-    SDL_Texture* t = circleTex(r | (th << 16));
-    if (!t) return;
-    texColor(t, c);
-    SDL_Rect d = {cx - r, cy - r, r * 2, r * 2};
-    SDL_RenderCopy(ren_, t, nullptr, &d);
+    AlphaTex* t = circleTex(r | (th << 16));
+    blit(t, 0, 0, cx - r, cy - r, r * 2, r * 2, c);
 }
 
 void Gfx::line(int x1, int y1, int x2, int y2, int th, Color c)
@@ -304,30 +340,24 @@ void Gfx::line(int x1, int y1, int x2, int y2, int th, Color c)
     int r = std::max(1, th / 2);
     // Stamping discs gives a smooth thick line; alpha would accumulate, so
     // draw opaque discs (alpha is applied by the caller's color only for th=1).
-    SDL_Texture* t = circleTex(r);
-    if (!t) return;
-    texColor(t, c);
+    AlphaTex* t = circleTex(r);
     for (int i = 0; i <= steps; i++) {
         float f = steps ? (float)i / steps : 0.f;
         int px = (int)lroundf(x1 + dx * f), py = (int)lroundf(y1 + dy * f);
-        SDL_Rect d = {px - r, py - r, r * 2, r * 2};
-        SDL_RenderCopy(ren_, t, nullptr, &d);
+        blit(t, 0, 0, px - r, py - r, r * 2, r * 2, c);
     }
 }
 
 void Gfx::arc(int cx, int cy, int r, int th, float start, float sweep, Color c)
 {
     int rr = std::max(1, th / 2);
-    SDL_Texture* t = circleTex(rr);
-    if (!t) return;
-    texColor(t, c);
+    AlphaTex* t = circleTex(rr);
     float circumference = fabsf(sweep) / 360.f * 2 * PI * r;
     int steps = std::max(2, (int)circumference);
     for (int i = 0; i <= steps; i++) {
         float a = (start + sweep * i / steps) * PI / 180.f;
         int px = cx + (int)lroundf(cosf(a) * r), py = cy + (int)lroundf(sinf(a) * r);
-        SDL_Rect d = {px - rr, py - rr, rr * 2, rr * 2};
-        SDL_RenderCopy(ren_, t, nullptr, &d);
+        blit(t, 0, 0, px - rr, py - rr, rr * 2, rr * 2, c);
     }
 }
 
@@ -383,11 +413,7 @@ int Gfx::drawText(const std::string& textIn, int x, int y, int size, FontId font
     size_t i = 0;
     while (i < text.size()) {
         const Glyph& g = glyph(font, size, utf8Next(text, i));
-        if (g.tex) {
-            texColor(g.tex, c);
-            SDL_Rect d = {pen + g.left, base - g.top, g.w, g.h};
-            SDL_RenderCopy(ren_, g.tex, nullptr, &d);
-        }
+        if (g.tex) blit(g.tex, 0, 0, pen + g.left, base - g.top, g.w, g.h, c);
         pen += g.advance;
     }
     return tw;
@@ -461,11 +487,20 @@ std::vector<std::string> Gfx::wrap(const std::string& text, int size, FontId fon
 
 void Gfx::setClip(int x, int y, int w, int h)
 {
-    SDL_Rect r = {x, y, w, h};
-    SDL_RenderSetClipRect(ren_, &r);
+    int x0 = std::max(0, x), y0 = std::max(0, y);
+    int x1 = std::min(w_, x + w), y1 = std::min(h_, y + h);
+    clipX_ = x0;
+    clipY_ = y0;
+    clipW_ = std::max(0, x1 - x0);
+    clipH_ = std::max(0, y1 - y0);
 }
 
-void Gfx::clearClip() { SDL_RenderSetClipRect(ren_, nullptr); }
+void Gfx::clearClip()
+{
+    clipX_ = clipY_ = 0;
+    clipW_ = w_;
+    clipH_ = h_;
+}
 
 void Gfx::icon(Icon ic, int cx, int cy, int s, Color c)
 {

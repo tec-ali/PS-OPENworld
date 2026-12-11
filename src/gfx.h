@@ -1,4 +1,5 @@
-// Small 2D drawing layer on top of the SDL2 software renderer:
+// Small 2D drawing layer that writes straight into the window surface
+// (no SDL_Renderer; the console's SDL software renderer hangs):
 // anti-aliased rounded rectangles, stb_truetype text with a glyph cache,
 // simple vector icons and controller button glyphs.
 #pragma once
@@ -37,7 +38,6 @@ public:
     bool init(SDL_Surface* target, const std::string& fontDir);
     void shutdown();
 
-    SDL_Renderer* renderer() { return ren_; }
     int width() const { return w_; }
     int height() const { return h_; }
 
@@ -73,18 +73,29 @@ public:
     std::function<void(const std::string&)> trace;
 
 private:
+    // White image with per-pixel alpha (glyphs, circles); tinted when drawn.
+    struct AlphaTex {
+        int w = 0, h = 0;
+        std::vector<uint8_t> a;
+    };
     struct Glyph {
-        SDL_Texture* tex = nullptr;
+        AlphaTex* tex = nullptr;
         int w = 0, h = 0, left = 0, top = 0, advance = 0;
     };
     struct FaceInfo;
 
     FaceInfo* face(FontId f, int size);
     const Glyph& glyph(FontId f, int size, uint32_t cp);
-    SDL_Texture* circleTex(int r);
+    AlphaTex* circleTex(int r);
+    // Blends part of `t` (from sx,sy, size w x h) tinted with `c` at dx,dy.
+    void blit(const AlphaTex* t, int sx, int sy, int dx, int dy, int w, int h, Color c);
+    void blendSpan(uint32_t* row, int n, Color c, int alpha);
 
-    SDL_Renderer* ren_ = nullptr;
+    SDL_Surface* surf_ = nullptr;
     int w_ = 0, h_ = 0;
+    int clipX_ = 0, clipY_ = 0, clipW_ = 0, clipH_ = 0;
+    int rs_ = 16, gs_ = 8, bs_ = 0;
+    uint32_t amask_ = 0;
     std::vector<std::string> fontPaths_;
     // Fonts are rasterised with the bundled stb_truetype (the console's
     // system FreeType library stalls after a number of glyphs).
@@ -93,7 +104,7 @@ private:
     void* font(int f);
     std::map<uint64_t, FaceInfo*> faces_;
     std::map<uint64_t, Glyph> glyphs_;
-    std::map<int, SDL_Texture*> circles_;
+    std::map<int, AlphaTex*> circles_;
 };
 
 // Decodes the next UTF-8 code point (invalid bytes become U+FFFD).
