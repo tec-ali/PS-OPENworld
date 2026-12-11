@@ -91,8 +91,7 @@ void done()
 {
     uint64_t ms = plat::ticksMs() - g_t0;
     writeLog("startup complete");
-    if (g_reported.load())
-        plat::notify("OpenWorld: startup finished after " + std::to_string(ms / 1000) + " s");
+    plat::notify("OpenWorld started (" + std::to_string(ms) + " ms)");
     g_done.store(true);
 }
 

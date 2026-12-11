@@ -42,6 +42,7 @@ void shutdown();
 // Creates the 1920x1080 frame surface the UI renders into.
 SDL_Surface* videoInit(int width, int height);
 void videoPresent();
+void sleepMs(uint32_t ms);
 
 // Currently held buttons (bitmask of Button).
 uint32_t readButtons();

@@ -227,7 +227,7 @@ void App::frame(bool withInput)
     }
 
     uint64_t elapsed = plat::ticksMs() - start;
-    if (elapsed < 16) SDL_Delay((uint32_t)(16 - elapsed));
+    if (elapsed < 16) plat::sleepMs((uint32_t)(16 - elapsed));
 }
 
 void App::handleInput(uint32_t p)
@@ -299,7 +299,7 @@ bool App::askText(const std::string& title, const std::string& initial, std::str
         render();
         if (startup::active()) startup::step("present frame");
         plat::videoPresent();
-        SDL_Delay(16);
+        plat::sleepMs(16);
     });
     held_ = plat::readButtons(); // swallow the button used to confirm the keyboard
     dirty_ = true;

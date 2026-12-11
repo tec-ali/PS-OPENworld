@@ -7,6 +7,8 @@
 #include "startup.h"
 
 #include <SDL2/SDL.h>
+#include <cstdint>
+#include <sys/types.h>
 
 // The PS4 system library prototypes are declared here instead of using the
 // OpenOrbis <orbis/...> headers, because several SDK releases ship those
@@ -27,6 +29,20 @@ int32_t  sceImeDialogGetStatus(void);
 int32_t  sceImeDialogGetResult(void* result);
 int32_t  sceImeDialogTerm(void);
 uint64_t sceKernelGetProcessTime(void);
+int32_t  sceKernelUsleep(uint32_t usec);
+size_t   sceKernelGetDirectMemorySize(void);
+int32_t  sceKernelAllocateDirectMemory(off_t searchStart, off_t searchEnd, size_t len, size_t alignment, int32_t memoryType,
+                                       off_t* physAddrOut);
+int32_t  sceKernelMapDirectMemory(void** addr, size_t len, int32_t prot, int32_t flags, off_t directMemoryStart,
+                                  size_t alignment);
+int32_t  sceVideoOutOpen(int32_t userId, int32_t busType, int32_t index, const void* param);
+void     sceVideoOutSetBufferAttribute(void* attr, uint32_t pixelFormat, uint32_t tilingMode, uint32_t aspectRatio,
+                                       uint32_t width, uint32_t height, uint32_t pitchInPixel);
+int32_t  sceVideoOutRegisterBuffers(int32_t handle, int32_t startIndex, void* const* addresses, int32_t bufferNum,
+                                    const void* attribute);
+int32_t  sceVideoOutSetFlipRate(int32_t handle, int32_t rate);
+int32_t  sceVideoOutSubmitFlip(int32_t handle, int32_t bufferIndex, uint32_t flipMode, int64_t flipArg);
+int32_t  sceVideoOutIsFlipPending(int32_t handle);
 int32_t  sceKernelSendNotificationRequest(int32_t device, void* req, size_t size, int32_t blocking);
 int32_t  sceNetInit(void);
 int32_t  sceNetPoolCreate(const char* name, int32_t size, int32_t flags);
@@ -188,7 +204,18 @@ static const int SCREEN_W = 1920, SCREEN_H = 1080;
 
 static int32_t     g_userId = -1;
 static int32_t     g_pad = -1;
-static SDL_Window* g_window = nullptr;
+// Video output goes straight through sceVideoOut (like the OpenOrbis
+// samples): the app draws into an off-screen surface which is copied into
+// one of two display buffers and flipped.
+struct VideoOutAttr {
+    int32_t format, tmode, aspect;
+    uint32_t width, height, pixelPitch;
+    uint64_t reserved[2];
+};
+static int32_t      g_video = -1;
+static void*        g_fb[2] = {nullptr, nullptr};
+static int          g_fbIndex = 0;
+static int64_t      g_flipArg = 0;
 static SDL_Surface* g_surface = nullptr;
 static int         g_httpCtx = -1;
 static jailbreak_backup g_jb;
@@ -201,10 +228,6 @@ uint64_t ticksMs() { return sceKernelGetProcessTime() / 1000; }
 
 bool init()
 {
-    // Same order as the OpenOrbis SDL2 sample: SDL first, then the modules.
-    startup::step("SDL_Init");
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) return false;
-
     startup::step("load system modules");
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_NET);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_HTTP);
@@ -231,18 +254,79 @@ bool init()
 void shutdown()
 {
     if (g_pad >= 0) scePadClose(g_pad);
-    SDL_Quit();
+    if (g_surface) SDL_FreeSurface(g_surface);
+    g_surface = nullptr;
 }
 
 SDL_Surface* videoInit(int w, int h)
 {
-    g_window = SDL_CreateWindow("OpenWorld", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, 0);
-    if (!g_window) return nullptr;
-    g_surface = SDL_GetWindowSurface(g_window);
+    g_video = sceVideoOutOpen(0xFF /* main user */, 0 /* main bus */, 0, nullptr);
+    if (g_video < 0) {
+        SDL_SetError("sceVideoOutOpen failed (0x%08X)", (unsigned)g_video);
+        return nullptr;
+    }
+    const size_t fbSize = (size_t)w * h * 4;
+    const size_t align = 0x200000;
+    size_t total = (fbSize * 2 + align - 1) / align * align;
+    off_t phys = 0;
+    int rc = sceKernelAllocateDirectMemory(0, (off_t)sceKernelGetDirectMemorySize(), total, align, 3, &phys);
+    if (rc < 0) {
+        SDL_SetError("sceKernelAllocateDirectMemory failed (0x%08X)", (unsigned)rc);
+        return nullptr;
+    }
+    void* mem = nullptr;
+    rc = sceKernelMapDirectMemory(&mem, total, 0x33, 0, phys, align);
+    if (rc < 0) {
+        SDL_SetError("sceKernelMapDirectMemory failed (0x%08X)", (unsigned)rc);
+        return nullptr;
+    }
+    g_fb[0] = mem;
+    g_fb[1] = (uint8_t*)mem + fbSize;
+    memset(mem, 0, fbSize * 2);
+
+    VideoOutAttr attr;
+    memset(&attr, 0, sizeof(attr));
+    // A8R8G8B8 sRGB, linear tiling, 16:9
+    sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, (uint32_t)w, (uint32_t)h, (uint32_t)w);
+    rc = sceVideoOutRegisterBuffers(g_video, 0, g_fb, 2, &attr);
+    if (rc != 0) {
+        SDL_SetError("sceVideoOutRegisterBuffers failed (0x%08X)", (unsigned)rc);
+        return nullptr;
+    }
+    sceVideoOutSetFlipRate(g_video, 0);
+
+    // Off-screen surface the UI draws into (same pixel layout as the display buffers).
+    g_surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
     return g_surface;
 }
 
-void videoPresent() { SDL_UpdateWindowSurface(g_window); }
+void videoPresent()
+{
+    if (g_video < 0 || !g_surface) return;
+    // Wait until the buffer we are about to overwrite is no longer queued.
+    for (int i = 0; i < 100 && sceVideoOutIsFlipPending(g_video) > 0; i++) sceKernelUsleep(1000);
+    int idx = g_fbIndex;
+    const uint8_t* src = (const uint8_t*)g_surface->pixels;
+    uint8_t* dst = (uint8_t*)g_fb[idx];
+    const size_t rowBytes = (size_t)g_surface->w * 4;
+    if ((size_t)g_surface->pitch == rowBytes) {
+        memcpy(dst, src, rowBytes * g_surface->h);
+    } else {
+        for (int y = 0; y < g_surface->h; y++) memcpy(dst + rowBytes * y, src + (size_t)g_surface->pitch * y, rowBytes);
+    }
+    int rc = sceVideoOutSubmitFlip(g_video, idx, 1 /* vsync */, ++g_flipArg);
+    static bool reported = false;
+    if (rc < 0 && !reported) {
+        reported = true;
+        char msg[96];
+        snprintf(msg, sizeof(msg), "OpenWorld: screen flip failed (0x%08X)", (unsigned)rc);
+        notify(msg);
+    }
+    g_fbIndex = 1 - idx;
+}
+
+void sleepMs(uint32_t ms) { sceKernelUsleep(ms * 1000); }
+
 
 uint32_t readButtons()
 {

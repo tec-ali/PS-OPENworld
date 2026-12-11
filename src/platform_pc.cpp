@@ -72,6 +72,8 @@ void videoPresent()
     }
 }
 
+void sleepMs(uint32_t ms) { SDL_Delay(ms); }
+
 static uint32_t keyToButton(SDL_Keycode k)
 {
     switch (k) {
