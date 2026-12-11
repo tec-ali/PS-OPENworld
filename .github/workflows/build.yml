@@ -26,17 +26,16 @@ jobs:
       - name: Install clang / lld
         run: sudo apt-get update && sudo apt-get install -y clang lld
 
-      # The official OpenOrbis Docker image contains the complete SDK
-      # (libraries, PkgTool, right.sprx and the system modules).
-      - name: Get OpenOrbis SDK from the Docker image
+      # Pinned OpenOrbis release: it ships create-fself, PkgTool and the
+      # sce_module / right.sprx files in src/modules.
+      - name: Download OpenOrbis toolchain v0.5.2
         run: |
-          docker pull openorbisofficial/toolchain:latest
-          CID=$(docker create openorbisofficial/toolchain:latest)
-          mkdir -p "$RUNNER_TEMP/sdk"
-          docker cp "$CID:/usr/lib/OpenOrbisSDK" "$RUNNER_TEMP/sdk/"
-          docker rm "$CID"
-          ROOT="$RUNNER_TEMP/sdk/OpenOrbisSDK"
-          chmod +x "$ROOT"/bin/linux/* || true
+          mkdir -p "$RUNNER_TEMP/oo"
+          curl -sSfL -o "$RUNNER_TEMP/oo.tar.gz" \
+            https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.2/v0.5.2.tar.gz
+          tar xzf "$RUNNER_TEMP/oo.tar.gz" -C "$RUNNER_TEMP/oo"
+          ROOT=$(dirname "$(find "$RUNNER_TEMP/oo" -name link.x | head -n1)")
+          chmod +x "$ROOT"/bin/linux/*
           echo "OO_PS4_TOOLCHAIN=$ROOT" >> "$GITHUB_ENV"
 
       - name: Provide libssl 1.1 for PkgTool.Core

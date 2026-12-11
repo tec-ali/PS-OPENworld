@@ -72,7 +72,7 @@ It combines three tools in one controller-friendly interface:
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.1.0.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.1.1.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 
@@ -99,7 +99,7 @@ Then open `http://<your-PC-IP>:8000` in OpenWorld. The folder listing appears as
 ## Building
 
 ### PS4 package
-Requires the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), `clang`, `lld` and Python 3.
+Requires the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) **v0.5.2** (the release archive, not the old Docker image), `clang`, `lld` and Python 3.
 
 ```bash
 export OO_PS4_TOOLCHAIN=/path/to/OpenOrbisSDK

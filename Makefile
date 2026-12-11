@@ -4,7 +4,7 @@
 # Produces IV0000-OPWB00001_00-OPENWORLDBROWSER.pkg
 
 TITLE       := OpenWorld Browser
-VERSION := 01.10
+VERSION := 01.11
 TITLE_ID    := OPWB00001
 CONTENT_ID  := IV0000-OPWB00001_00-OPENWORLDBROWSER
 
@@ -25,7 +25,6 @@ endif
 TOOLS       := $(TOOLCHAIN)/bin/$(CDIR)
 PKGTOOL     := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLS)/PkgTool.Core
 # Only used with SDKs that have no create-fself (see eboot.bin rule).
-MAKE_FSELF  ?= python3 tools/make_fself.py
 
 LIBS        := -lc -lkernel -lc++ -lSDL2 -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService \
                -lSceSysmodule -lSceFreeType -lSceNet -lSceSsl -lSceHttp -lSceImeDialog \
@@ -57,16 +56,9 @@ $(BUILD)/obj/%.o: src/%.cpp $(wildcard src/*.h)
 $(BUILD)/openworld.elf: $(OBJS)
 	$(LD) $(OBJS) -o $@ $(LDFLAGS) $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
-# Newer SDK releases ship create-fself, older ones (e.g. the Docker image)
-# ship create-eboot + scripts/make_fself.py.
 $(PKGDIR)/eboot.bin: $(BUILD)/openworld.elf
 	@mkdir -p $(PKGDIR)
-	if [ -x $(TOOLS)/create-fself ]; then \
-		$(TOOLS)/create-fself -in=$< -out=$(BUILD)/openworld.oelf --eboot $@ --paid 0x3800000000000011; \
-	else \
-		$(TOOLS)/create-eboot -in=$< -out=$(BUILD)/openworld.oelf --paid 0x3800000000000011 && \
-		$(MAKE_FSELF) --paid 0x3800000000000011 $(BUILD)/openworld.oelf $@; \
-	fi
+	$(TOOLS)/create-fself -in=$< -out=$(BUILD)/openworld.oelf --eboot $@ --paid 0x3800000000000011
 
 $(PKGDIR)/sce_sys/param.sfo: Makefile
 	@mkdir -p $(dir $@)
@@ -89,11 +81,11 @@ $(PKGDIR)/sce_sys/%.png: sce_sys/%.png
 
 $(PKGDIR)/sce_sys/about/right.sprx:
 	@mkdir -p $(dir $@)
-	cp $(TOOLCHAIN)/bin/data/right.sprx $@
+	cp $(firstword $(wildcard $(TOOLCHAIN)/src/modules/right.sprx $(TOOLCHAIN)/bin/data/right.sprx)) $@
 
 $(PKGDIR)/sce_module/%.prx:
 	@mkdir -p $(dir $@)
-	cp $(TOOLCHAIN)/bin/data/modules/$*.prx $@
+	cp $(firstword $(wildcard $(TOOLCHAIN)/src/modules/$*.prx $(TOOLCHAIN)/bin/data/modules/$*.prx)) $@
 
 $(PKGDIR)/assets/%: assets/%
 	@mkdir -p $(dir $@)
