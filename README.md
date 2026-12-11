@@ -72,7 +72,7 @@ It combines three tools in one controller-friendly interface:
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.1.5.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.1.6.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 
@@ -112,7 +112,7 @@ This creates `IV0000-OPWB00001_00-OPENWORLDBROWSER.pkg`.
 To regenerate the icon and background images, run `python3 tools/make_artwork.py` (needs Pillow).
 
 ### Desktop preview
-The UI can be developed on Linux without a PS4 (needs SDL2, FreeType and libcurl):
+The UI can be developed on Linux without a PS4 (needs SDL2 and libcurl):
 
 ```bash
 make -f Makefile.pc
@@ -126,7 +126,7 @@ Keyboard: arrows = D-pad, Enter = ✕, Esc/Backspace = ○, S = □, T = △, Q/
 ```
 src/
   app.cpp / app.h        UI, tabs, dialogs, input handling
-  gfx.cpp / gfx.h        2D drawing on the SDL2 software renderer, FreeType text, icons
+  gfx.cpp / gfx.h        2D drawing on the SDL2 software renderer, text (stb_truetype), icons
   html.cpp / html.h      HTML to reader-view conversion
   downloads.cpp / .h     background download manager (queue, pause/resume)
   fs.cpp / fs.h          file manager helpers (list, delete, rename)
@@ -145,6 +145,7 @@ release/                 prebuilt PKG
 
 - Built with the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain).
 - Sandbox escape through the [GoldHEN SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) syscall interface (MIT).
+- Text rendering: [stb_truetype](https://github.com/nothings/stb) by Sean Barrett (public domain / MIT).
 - Font: [Poppins](https://fonts.google.com/specimen/Poppins), SIL Open Font License (see `assets/fonts/OFL.txt`).
 
 Only download software you have the right to use. This project does not host or link to any copyrighted content.

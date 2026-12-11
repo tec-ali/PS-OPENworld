@@ -2,8 +2,8 @@
 #   make -f Makefile.pc && ./openworld-preview
 CXX      ?= clang++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter
-CXXFLAGS += $(shell pkg-config --cflags sdl2 freetype2 libcurl)
-LDLIBS   += $(shell pkg-config --libs sdl2 freetype2 libcurl) -lpthread
+CXXFLAGS += $(shell pkg-config --cflags sdl2 libcurl)
+LDLIBS   += $(shell pkg-config --libs sdl2 libcurl) -lpthread
 
 SRCS := $(filter-out src/platform_ps4.cpp,$(wildcard src/*.cpp))
 

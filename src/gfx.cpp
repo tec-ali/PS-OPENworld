@@ -1,11 +1,8 @@
 #include "gfx.h"
 
-#ifdef __PS4__
-#include <proto-include.h> // FreeType as exported by libSceFreeType
-#else
-#include <ft2build.h>
-#include FT_FREETYPE_H
-#endif
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "third_party/stb_truetype.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,6 +46,7 @@ uint32_t utf8Next(const std::string& s, size_t& i)
 
 struct Gfx::FaceInfo {
     int font = 0;
+    float scale = 1.f;
     int ascender = 0;
     int height = 0;
     int descender = 0;
@@ -62,9 +60,6 @@ bool Gfx::init(SDL_Surface* target, const std::string& fontDir)
     h_ = target->h;
     SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
 
-    FT_Library lib;
-    if (FT_Init_FreeType(&lib) != 0) return false;
-    ftlib_ = lib;
     fontPaths_ = {fontDir + "/Poppins-Regular.ttf", fontDir + "/Poppins-SemiBold.ttf",
                   fontDir + "/Poppins-Bold.ttf"};
     // Make sure at least the regular font loads.
@@ -80,45 +75,37 @@ void Gfx::shutdown()
     for (auto& f : faces_) delete f.second;
     faces_.clear();
     for (int i = 0; i < 3; i++) {
-        if (ftFaces_[i]) FT_Done_Face((FT_Face)ftFaces_[i]);
-        ftFaces_[i] = nullptr;
-        ftFaceSize_[i] = 0;
+        delete (stbtt_fontinfo*)fonts_[i];
+        fonts_[i] = nullptr;
         fontData_[i].clear();
     }
-    if (ftlib_) FT_Done_FreeType((FT_Library)ftlib_);
-    ftlib_ = nullptr;
     if (ren_) SDL_DestroyRenderer(ren_);
     ren_ = nullptr;
 }
 
-void* Gfx::sharedFace(int f, int size)
+void* Gfx::font(int f)
 {
-    if (!ftFaces_[f]) {
-        if (fontData_[f].empty()) {
-            FILE* fp = fopen(fontPaths_[f].c_str(), "rb");
-            if (!fp) return nullptr;
-            fseek(fp, 0, SEEK_END);
-            long n = ftell(fp);
-            fseek(fp, 0, SEEK_SET);
-            if (n > 0) {
-                fontData_[f].resize((size_t)n);
-                if (fread(fontData_[f].data(), 1, (size_t)n, fp) != (size_t)n) fontData_[f].clear();
-            }
-            fclose(fp);
-            if (fontData_[f].empty()) return nullptr;
-        }
-        if (trace) trace("load font " + fontPaths_[f]);
-        FT_Face fc = nullptr;
-        if (FT_New_Memory_Face((FT_Library)ftlib_, fontData_[f].data(), (FT_Long)fontData_[f].size(), 0, &fc) != 0)
-            return nullptr;
-        ftFaces_[f] = fc;
-        ftFaceSize_[f] = 0;
+    if (fonts_[f]) return fonts_[f];
+    if (trace) trace("load font " + fontPaths_[f]);
+    FILE* fp = fopen(fontPaths_[f].c_str(), "rb");
+    if (!fp) return nullptr;
+    fseek(fp, 0, SEEK_END);
+    long n = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (n > 0) {
+        fontData_[f].resize((size_t)n);
+        if (fread(fontData_[f].data(), 1, (size_t)n, fp) != (size_t)n) fontData_[f].clear();
     }
-    if (ftFaceSize_[f] != size) {
-        FT_Set_Pixel_Sizes((FT_Face)ftFaces_[f], 0, (FT_UInt)size);
-        ftFaceSize_[f] = size;
+    fclose(fp);
+    if (fontData_[f].empty()) return nullptr;
+    stbtt_fontinfo* info = new stbtt_fontinfo();
+    if (!stbtt_InitFont(info, fontData_[f].data(), stbtt_GetFontOffsetForIndex(fontData_[f].data(), 0))) {
+        delete info;
+        fontData_[f].clear();
+        return nullptr;
     }
-    return ftFaces_[f];
+    fonts_[f] = info;
+    return info;
 }
 
 Gfx::FaceInfo* Gfx::face(FontId f, int size)
@@ -126,16 +113,21 @@ Gfx::FaceInfo* Gfx::face(FontId f, int size)
     uint64_t key = ((uint64_t)f << 32) | (uint32_t)size;
     auto it = faces_.find(key);
     if (it != faces_.end()) return it->second;
-    FT_Face fc = (FT_Face)sharedFace(f, size);
-    if (!fc) {
+    stbtt_fontinfo* info = (stbtt_fontinfo*)font(f);
+    if (!info) {
         if (f != FONT_REGULAR) return face(FONT_REGULAR, size);
         return nullptr;
     }
+    // Same metrics as FreeType's pixel size: size = pixels per em.
+    float scale = stbtt_ScaleForMappingEmToPixels(info, (float)size);
+    int asc, desc, gap;
+    stbtt_GetFontVMetrics(info, &asc, &desc, &gap);
     FaceInfo* fi = new FaceInfo();
     fi->font = f;
-    fi->ascender = (int)(fc->size->metrics.ascender >> 6);
-    fi->height = (int)(fc->size->metrics.height >> 6);
-    fi->descender = (int)(-fc->size->metrics.descender >> 6);
+    fi->scale = scale;
+    fi->ascender = (int)lroundf(asc * scale);
+    fi->descender = (int)lroundf(-desc * scale);
+    fi->height = (int)lroundf((asc - desc + gap) * scale);
     faces_[key] = fi;
     return fi;
 }
@@ -148,36 +140,33 @@ const Gfx::Glyph& Gfx::glyph(FontId f, int size, uint32_t cp)
 
     Glyph g;
     FaceInfo* fi = face(f, size);
-    if (fi) {
-        FT_Face fc = (FT_Face)sharedFace(fi->font, size);
-        if (!fc) return glyphs_[key] = g;
+    stbtt_fontinfo* info = fi ? (stbtt_fontinfo*)font(fi->font) : nullptr;
+    if (info) {
         if (trace) {
             char buf[48];
             snprintf(buf, sizeof(buf), "glyph U+%04X size %d", (unsigned)cp, size);
             trace(buf);
         }
-        FT_UInt idx = FT_Get_Char_Index(fc, cp);
-        if (idx == 0 && cp != ' ') idx = FT_Get_Char_Index(fc, '?');
-        if (FT_Load_Glyph(fc, idx, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) == 0 &&
-            FT_Render_Glyph(fc->glyph, FT_RENDER_MODE_NORMAL) == 0) {
-            FT_GlyphSlot s = fc->glyph;
-            g.advance = (int)(s->advance.x >> 6);
-            g.left = s->bitmap_left;
-            g.top = s->bitmap_top;
-            g.w = (int)s->bitmap.width;
-            g.h = (int)s->bitmap.rows;
-            if (g.w > 0 && g.h > 0) {
-                g.tex = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, g.w, g.h);
-                if (g.tex) {
-                    std::vector<uint32_t> px((size_t)g.w * g.h);
-                    for (int y = 0; y < g.h; y++)
-                        for (int x = 0; x < g.w; x++) {
-                            uint8_t a = s->bitmap.buffer[y * s->bitmap.pitch + x];
-                            px[(size_t)y * g.w + x] = ((uint32_t)a << 24) | 0xFFFFFF;
-                        }
-                    SDL_UpdateTexture(g.tex, nullptr, px.data(), g.w * 4);
-                    SDL_SetTextureBlendMode(g.tex, SDL_BLENDMODE_BLEND);
-                }
+        int idx = stbtt_FindGlyphIndex(info, (int)cp);
+        if (idx == 0 && cp != ' ') idx = stbtt_FindGlyphIndex(info, '?');
+        int adv, lsb;
+        stbtt_GetGlyphHMetrics(info, idx, &adv, &lsb);
+        g.advance = (int)lroundf(adv * fi->scale);
+        int x0, y0, x1, y1;
+        stbtt_GetGlyphBitmapBox(info, idx, fi->scale, fi->scale, &x0, &y0, &x1, &y1);
+        g.left = x0;
+        g.top = -y0;
+        g.w = x1 - x0;
+        g.h = y1 - y0;
+        if (g.w > 0 && g.h > 0) {
+            std::vector<unsigned char> bmp((size_t)g.w * g.h);
+            stbtt_MakeGlyphBitmap(info, bmp.data(), g.w, g.h, g.w, fi->scale, fi->scale, idx);
+            g.tex = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, g.w, g.h);
+            if (g.tex) {
+                std::vector<uint32_t> px((size_t)g.w * g.h);
+                for (size_t i = 0; i < px.size(); i++) px[i] = ((uint32_t)bmp[i] << 24) | 0xFFFFFF;
+                SDL_UpdateTexture(g.tex, nullptr, px.data(), g.w * 4);
+                SDL_SetTextureBlendMode(g.tex, SDL_BLENDMODE_BLEND);
             }
         }
     }

@@ -1,5 +1,5 @@
 // Small 2D drawing layer on top of the SDL2 software renderer:
-// anti-aliased rounded rectangles, FreeType text with a glyph cache,
+// anti-aliased rounded rectangles, stb_truetype text with a glyph cache,
 // simple vector icons and controller button glyphs.
 #pragma once
 
@@ -85,14 +85,12 @@ private:
 
     SDL_Renderer* ren_ = nullptr;
     int w_ = 0, h_ = 0;
-    void* ftlib_ = nullptr;
     std::vector<std::string> fontPaths_;
-    // One FreeType face per font file, loaded into memory once; the pixel
-    // size is switched on demand (the console's FreeType has little memory).
+    // Fonts are rasterised with the bundled stb_truetype (the console's
+    // system FreeType library stalls after a number of glyphs).
     std::vector<unsigned char> fontData_[3];
-    void* ftFaces_[3] = {nullptr, nullptr, nullptr};
-    int ftFaceSize_[3] = {0, 0, 0};
-    void* sharedFace(int f, int size);
+    void* fonts_[3] = {nullptr, nullptr, nullptr}; // stbtt_fontinfo*
+    void* font(int f);
     std::map<uint64_t, FaceInfo*> faces_;
     std::map<uint64_t, Glyph> glyphs_;
     std::map<int, SDL_Texture*> circles_;

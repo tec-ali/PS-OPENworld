@@ -55,7 +55,6 @@ enum : uint32_t {
     SYSMODULE_INTERNAL_SSL           = 0x8000000B,
     SYSMODULE_INTERNAL_COMMON_DIALOG = 0x80000018,
     SYSMODULE_IME_DIALOG             = 0x0096,
-    SYSMODULE_FREETYPE_OL            = 0x009A,
 };
 
 enum : uint32_t {
@@ -206,8 +205,6 @@ bool init()
     startup::step("SDL_Init");
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return false;
 
-    startup::step("load FreeType module");
-    sceSysmoduleLoadModule(SYSMODULE_FREETYPE_OL);
     startup::step("load system modules");
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_NET);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_HTTP);
