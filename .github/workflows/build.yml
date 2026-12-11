@@ -18,24 +18,26 @@ jobs:
 
   ps4-pkg:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install clang / lld
         run: sudo apt-get update && sudo apt-get install -y clang lld
 
-      - name: Download OpenOrbis toolchain
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # The official OpenOrbis Docker image contains the complete SDK
+      # (libraries, PkgTool, right.sprx and the system modules).
+      - name: Get OpenOrbis SDK from the Docker image
         run: |
-          mkdir -p "$RUNNER_TEMP/oo" "$RUNNER_TEMP/dl"
-          gh release download --repo OpenOrbis/OpenOrbis-PS4-Toolchain --pattern '*.tar.gz' --dir "$RUNNER_TEMP/dl"
-          tar xzf "$RUNNER_TEMP"/dl/*.tar.gz -C "$RUNNER_TEMP/oo"
-          # the archive may contain a top-level folder
-          ROOT=$(dirname "$(find "$RUNNER_TEMP/oo" -name link.x | head -n1)")
-          echo "OO_PS4_TOOLCHAIN=$ROOT" >> "$GITHUB_ENV"
+          docker pull openorbisofficial/toolchain:latest
+          CID=$(docker create openorbisofficial/toolchain:latest)
+          mkdir -p "$RUNNER_TEMP/sdk"
+          docker cp "$CID:/usr/lib/OpenOrbisSDK" "$RUNNER_TEMP/sdk/"
+          docker rm "$CID"
+          ROOT="$RUNNER_TEMP/sdk/OpenOrbisSDK"
           chmod +x "$ROOT"/bin/linux/* || true
-          ls "$ROOT/bin/linux"
+          echo "OO_PS4_TOOLCHAIN=$ROOT" >> "$GITHUB_ENV"
 
       - name: Provide libssl 1.1 for PkgTool.Core
         run: |
@@ -47,7 +49,48 @@ jobs:
       - name: Build PKG
         run: make
 
+      - name: Name the PKG after the app version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^#define APP_VERSION "\(.*\)"/\1/p' src/app.h)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          cp ./*.pkg "out/OpenWorld-Browser-v$VERSION.pkg"
+          (cd out && sha256sum "OpenWorld-Browser-v$VERSION.pkg" > "OpenWorld-Browser-v$VERSION.pkg.sha256")
+
       - uses: actions/upload-artifact@v4
         with:
           name: OpenWorld-Browser-pkg
-          path: "*.pkg"
+          path: out/*
+
+  # Publishes a GitHub release "v<APP_VERSION>" the first time a version is
+  # built on a push. Later pushes with the same version update its files.
+  release:
+    needs: [ps4-pkg, desktop-preview]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpenWorld-Browser-pkg
+          path: out
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.ps4-pkg.outputs.version }}
+        run: |
+          TAG="v$VERSION"
+          NOTES="OpenWorld PKG Browser & File Manager for jailbroken PS4 (GoldHEN). Created by tec-ali.
+
+          Install: copy OpenWorld-Browser-$TAG.pkg to a USB drive (exFAT/FAT32) and install it with the GoldHEN Package Installer.
+          UI languages: English and German (automatic, or Settings > Language)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --target "$GITHUB_SHA" \
+              --title "OpenWorld Browser $TAG" --notes "$NOTES"
+          fi

@@ -25,7 +25,7 @@ endif
 TOOLS       := $(TOOLCHAIN)/bin/$(CDIR)
 PKGTOOL     := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TOOLS)/PkgTool.Core
 # Only used with SDKs that have no create-fself (see eboot.bin rule).
-MAKE_FSELF  ?= python3 $(TOOLCHAIN)/scripts/make_fself.py
+MAKE_FSELF  ?= python3 tools/make_fself.py
 
 LIBS        := -lc -lkernel -lc++ -lSDL2 -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService \
                -lSceSysmodule -lSceFreeType -lSceNet -lSceSsl -lSceHttp -lSceImeDialog \
