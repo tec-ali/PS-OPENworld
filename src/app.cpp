@@ -2,6 +2,7 @@
 #include "i18n.h"
 #include "platform.h"
 #include "startup.h"
+#include "thread.h"
 #include "util.h"
 
 #include <SDL2/SDL.h>
@@ -435,7 +436,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
     loadPush_ = pushHistory;
     dirty_ = true;
 
-    std::thread([this, url, token]() {
+    BigThread::detached([this, url, token]() {
         std::string body, ctype, err, fileName;
         bool isFile = false;
         int64_t size = -1;
@@ -483,7 +484,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
         loadError_ = (isFile || ok || !body.empty()) ? "" : (err.empty() ? T("Could not load the page") : err);
         loadPage_ = page;
         (void)status;
-    }).detach();
+    });
 }
 
 void App::pollPageLoad()

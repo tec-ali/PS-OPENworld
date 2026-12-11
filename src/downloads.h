@@ -3,6 +3,8 @@
 // server supports HTTP range requests.
 #pragma once
 
+#include "thread.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -78,7 +80,7 @@ private:
     std::condition_variable             cv_;
     std::vector<std::unique_ptr<Entry>> entries_;
     std::vector<DownloadItem>           finishedEvents_;
-    std::thread                         thread_;
+    BigThread                           thread_;
     bool                                running_ = false;
     int                                 nextId_ = 1;
 };

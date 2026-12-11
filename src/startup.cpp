@@ -2,6 +2,7 @@
 
 #include "platform.h"
 #include "util.h"
+#include "thread.h"
 
 #include <atomic>
 #include <cstdint>
@@ -41,7 +42,7 @@ void begin()
         fprintf(f, "OpenWorld startup log\n");
         fclose(f);
     }
-    std::thread([] {
+    BigThread::detached([] {
         uint64_t reported = UINT64_MAX, last = UINT64_MAX;
         int sameFor = 0;
         while (!g_done.load()) {
@@ -63,7 +64,7 @@ void begin()
                 plat::notify(msg);
             }
         }
-    }).detach();
+    });
 }
 
 void step(const std::string& name)
@@ -91,7 +92,8 @@ void done()
 {
     uint64_t ms = plat::ticksMs() - g_t0;
     writeLog("startup complete");
-    plat::notify("OpenWorld started (" + std::to_string(ms) + " ms)");
+    if (g_reported.load())
+        plat::notify("OpenWorld: startup finished after " + std::to_string(ms / 1000) + " s");
     g_done.store(true);
 }
 

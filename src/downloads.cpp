@@ -15,7 +15,7 @@ void DownloadManager::start()
     std::lock_guard<std::mutex> lk(mtx_);
     if (running_) return;
     running_ = true;
-    thread_ = std::thread(&DownloadManager::worker, this);
+    thread_.start([this] { worker(); });
 }
 
 void DownloadManager::stop()
