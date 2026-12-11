@@ -24,6 +24,7 @@ int32_t  scePadReadState(int32_t handle, void* data);
 int32_t  scePadClose(int32_t handle);
 int32_t  sceCommonDialogInitialize(void);
 int32_t  sceSystemServiceParamGetInt(int32_t paramId, int32_t* value);
+int32_t  sceSystemServiceHideSplashScreen(void);
 int32_t  sceImeDialogInit(const void* param, void* extended);
 int32_t  sceImeDialogGetStatus(void);
 int32_t  sceImeDialogGetResult(void* result);
@@ -323,6 +324,13 @@ void videoPresent()
         notify(msg);
     }
     g_fbIndex = 1 - idx;
+    // The system keeps showing the splash image (pic1) on top of the app
+    // until it is hidden explicitly.
+    static bool splashHidden = false;
+    if (!splashHidden) {
+        splashHidden = true;
+        sceSystemServiceHideSplashScreen();
+    }
 }
 
 void sleepMs(uint32_t ms) { sceKernelUsleep(ms * 1000); }
