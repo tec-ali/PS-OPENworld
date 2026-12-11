@@ -1,6 +1,7 @@
 #include "app.h"
 #include "i18n.h"
 #include "platform.h"
+#include "startup.h"
 #include "util.h"
 
 #include <SDL2/SDL.h>
@@ -120,19 +121,42 @@ void App::saveBookmarks()
 // ---------------------------------------------------------------------------
 int App::run()
 {
-    if (!plat::init()) return 1;
+    startup::begin();
+    startup::step("platform init");
+    if (!plat::init()) {
+        startup::fail(std::string("platform init failed: ") + SDL_GetError());
+        return 1;
+    }
+    startup::step("video init");
     SDL_Surface* surface = plat::videoInit(W, H);
-    if (!surface) return 2;
-    if (!gfx_.init(surface, util::joinPath(plat::assetDir(), "fonts"))) return 3;
+    if (!surface) {
+        startup::fail(std::string("video init failed: ") + SDL_GetError());
+        return 2;
+    }
+    startup::step("graphics and fonts");
+    if (!gfx_.init(surface, util::joinPath(plat::assetDir(), "fonts"))) {
+        startup::fail("could not load fonts from " + plat::assetDir() + "/fonts (" + SDL_GetError() + ")");
+        return 3;
+    }
 
+    startup::step("jailbreak");
     fullAccess_ = plat::jailbreak(accessStatus_);
+    startup::step(accessStatus_.c_str());
+    startup::step("settings");
     loadSettings();
     applyLanguage();
     loadBookmarks();
+    startup::step("pkg folder");
     util::mkdirs(settings_.pkgDir);
+    startup::step("download thread");
     downloads_.start();
+    startup::step("start page");
     openHome();
+    startup::step("file list");
     openDir(fullAccess_ ? "/" : settings_.pkgDir);
+    startup::step("first frame");
+    frame(true);
+    startup::done();
 
     while (!quit_ && !plat::quitRequested()) frame(true);
 

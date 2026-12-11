@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "util.h"
 #include "i18n.h"
+#include "startup.h"
 
 #include <SDL2/SDL.h>
 
@@ -201,25 +202,33 @@ uint64_t ticksMs() { return sceKernelGetProcessTime() / 1000; }
 
 bool init()
 {
+    // Same order as the OpenOrbis SDL2 sample: SDL first, then the modules.
+    startup::step("SDL_Init");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) return false;
+
+    startup::step("load FreeType module");
+    sceSysmoduleLoadModule(SYSMODULE_FREETYPE_OL);
+    startup::step("load system modules");
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_NET);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_HTTP);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_SSL);
     sceSysmoduleLoadModuleInternal(SYSMODULE_INTERNAL_COMMON_DIALOG);
     sceSysmoduleLoadModule(SYSMODULE_IME_DIALOG);
-    sceSysmoduleLoadModule(SYSMODULE_FREETYPE_OL);
 
+    startup::step("user service / controller");
     sceUserServiceInitialize(nullptr);
     sceUserServiceGetInitialUser(&g_userId);
     scePadInit();
     g_pad = scePadOpen(g_userId, 0, 0, nullptr);
+    startup::step("common dialog");
     sceCommonDialogInitialize();
 
+    startup::step("network / http");
     sceNetInit();
     int netId = sceNetPoolCreate("owbNet", 64 * 1024, 0);
     int sslId = sceSslInit(512 * 1024);
     if (netId >= 0 && sslId >= 0) g_httpCtx = sceHttpInit(netId, sslId, 512 * 1024);
-
-    return SDL_Init(SDL_INIT_VIDEO) == 0;
+    return true;
 }
 
 void shutdown()
