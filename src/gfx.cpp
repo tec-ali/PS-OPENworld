@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 static const float PI = 3.14159265f;
@@ -47,9 +48,10 @@ uint32_t utf8Next(const std::string& s, size_t& i)
 }
 
 struct Gfx::FaceInfo {
-    FT_Face face = nullptr;
-    int     ascender = 0;
-    int     height = 0;
+    int font = 0;
+    int ascender = 0;
+    int height = 0;
+    int descender = 0;
 };
 
 bool Gfx::init(SDL_Surface* target, const std::string& fontDir)
@@ -75,15 +77,48 @@ void Gfx::shutdown()
     glyphs_.clear();
     for (auto& c : circles_) SDL_DestroyTexture(c.second);
     circles_.clear();
-    for (auto& f : faces_) {
-        if (f.second->face) FT_Done_Face(f.second->face);
-        delete f.second;
-    }
+    for (auto& f : faces_) delete f.second;
     faces_.clear();
+    for (int i = 0; i < 3; i++) {
+        if (ftFaces_[i]) FT_Done_Face((FT_Face)ftFaces_[i]);
+        ftFaces_[i] = nullptr;
+        ftFaceSize_[i] = 0;
+        fontData_[i].clear();
+    }
     if (ftlib_) FT_Done_FreeType((FT_Library)ftlib_);
     ftlib_ = nullptr;
     if (ren_) SDL_DestroyRenderer(ren_);
     ren_ = nullptr;
+}
+
+void* Gfx::sharedFace(int f, int size)
+{
+    if (!ftFaces_[f]) {
+        if (fontData_[f].empty()) {
+            FILE* fp = fopen(fontPaths_[f].c_str(), "rb");
+            if (!fp) return nullptr;
+            fseek(fp, 0, SEEK_END);
+            long n = ftell(fp);
+            fseek(fp, 0, SEEK_SET);
+            if (n > 0) {
+                fontData_[f].resize((size_t)n);
+                if (fread(fontData_[f].data(), 1, (size_t)n, fp) != (size_t)n) fontData_[f].clear();
+            }
+            fclose(fp);
+            if (fontData_[f].empty()) return nullptr;
+        }
+        if (trace) trace("load font " + fontPaths_[f]);
+        FT_Face fc = nullptr;
+        if (FT_New_Memory_Face((FT_Library)ftlib_, fontData_[f].data(), (FT_Long)fontData_[f].size(), 0, &fc) != 0)
+            return nullptr;
+        ftFaces_[f] = fc;
+        ftFaceSize_[f] = 0;
+    }
+    if (ftFaceSize_[f] != size) {
+        FT_Set_Pixel_Sizes((FT_Face)ftFaces_[f], 0, (FT_UInt)size);
+        ftFaceSize_[f] = size;
+    }
+    return ftFaces_[f];
 }
 
 Gfx::FaceInfo* Gfx::face(FontId f, int size)
@@ -91,16 +126,16 @@ Gfx::FaceInfo* Gfx::face(FontId f, int size)
     uint64_t key = ((uint64_t)f << 32) | (uint32_t)size;
     auto it = faces_.find(key);
     if (it != faces_.end()) return it->second;
-    FT_Face fc = nullptr;
-    if (FT_New_Face((FT_Library)ftlib_, fontPaths_[f].c_str(), 0, &fc) != 0) {
+    FT_Face fc = (FT_Face)sharedFace(f, size);
+    if (!fc) {
         if (f != FONT_REGULAR) return face(FONT_REGULAR, size);
         return nullptr;
     }
-    FT_Set_Pixel_Sizes(fc, 0, size);
     FaceInfo* fi = new FaceInfo();
-    fi->face = fc;
+    fi->font = f;
     fi->ascender = (int)(fc->size->metrics.ascender >> 6);
     fi->height = (int)(fc->size->metrics.height >> 6);
+    fi->descender = (int)(-fc->size->metrics.descender >> 6);
     faces_[key] = fi;
     return fi;
 }
@@ -114,7 +149,8 @@ const Gfx::Glyph& Gfx::glyph(FontId f, int size, uint32_t cp)
     Glyph g;
     FaceInfo* fi = face(f, size);
     if (fi) {
-        FT_Face fc = fi->face;
+        FT_Face fc = (FT_Face)sharedFace(fi->font, size);
+        if (!fc) return glyphs_[key] = g;
         FT_UInt idx = FT_Get_Char_Index(fc, cp);
         if (idx == 0 && cp != ' ') idx = FT_Get_Char_Index(fc, '?');
         if (FT_Load_Glyph(fc, idx, FT_LOAD_DEFAULT) == 0 &&
@@ -341,13 +377,14 @@ int Gfx::textWidth(const std::string& text, int size, FontId font)
 
 int Gfx::drawText(const std::string& textIn, int x, int y, int size, FontId font, Color c, int maxWidth, Align align)
 {
+    if (trace) trace("text: " + textIn.substr(0, 40));
     std::string text = maxWidth > 0 ? ellipsize(textIn, size, font, maxWidth) : textIn;
     FaceInfo* fi = face(font, size);
     if (!fi) return 0;
     int tw = textWidth(text, size, font);
     if (align == ALIGN_CENTER) x -= tw / 2;
     else if (align == ALIGN_RIGHT) x -= tw;
-    int base = y + fi->ascender + (fi->height - fi->ascender - (int)(-fi->face->size->metrics.descender >> 6)) / 2;
+    int base = y + fi->ascender + (fi->height - fi->ascender - fi->descender) / 2;
     int pen = x;
     size_t i = 0;
     while (i < text.size()) {

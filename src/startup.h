@@ -8,7 +8,7 @@
 namespace startup {
 
 void begin();                          // start the log and the watchdog
-void step(const char* name);           // the step that is about to run
+void step(const std::string& name);    // the step that is about to run
 void fail(const std::string& message); // log + notify an error
 void done();
 bool active();                         // true until done()                           // startup finished, stop the watchdog

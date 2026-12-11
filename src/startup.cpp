@@ -4,6 +4,7 @@
 #include "util.h"
 
 #include <atomic>
+#include <cstdint>
 #include <chrono>
 #include <cstdio>
 #include <mutex>
@@ -11,7 +12,9 @@
 
 namespace startup {
 
-static std::atomic<const char*> g_step{"start"};
+static std::mutex g_stepMutex;
+static std::string g_step = "start";
+static std::atomic<uint64_t> g_seq{0};
 static std::atomic<bool> g_done{false};
 static std::atomic<bool> g_reported{false};
 static std::mutex g_logMutex;
@@ -39,18 +42,22 @@ void begin()
         fclose(f);
     }
     std::thread([] {
-        const char* reported = nullptr;
-        const char* last = nullptr;
+        uint64_t reported = UINT64_MAX, last = UINT64_MAX;
         int sameFor = 0;
         while (!g_done.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            const char* cur = g_step.load();
+            uint64_t cur = g_seq.load();
             if (cur != last) { last = cur; sameFor = 0; continue; }
             sameFor += 250;
             if (sameFor >= 8000 && cur != reported && !g_done.load()) {
                 // Still busy with the same step after 8 seconds.
                 reported = cur;
-                std::string msg = std::string("OpenWorld: startup stuck at '") + cur + "'";
+                std::string name;
+                {
+                    std::lock_guard<std::mutex> lock(g_stepMutex);
+                    name = g_step;
+                }
+                std::string msg = "OpenWorld: startup stuck at '" + name + "'";
                 writeLog("WATCHDOG " + msg);
                 g_reported.store(true);
                 plat::notify(msg);
@@ -59,9 +66,13 @@ void begin()
     }).detach();
 }
 
-void step(const char* name)
+void step(const std::string& name)
 {
-    g_step.store(name);
+    {
+        std::lock_guard<std::mutex> lock(g_stepMutex);
+        g_step = name;
+    }
+    g_seq++;
     writeLog(name);
 }
 

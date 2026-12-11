@@ -5,6 +5,7 @@
 
 #include <SDL2/SDL.h>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -68,6 +69,9 @@ public:
     void setClip(int x, int y, int w, int h);
     void clearClip();
 
+    // Optional trace callback (used for startup diagnostics).
+    std::function<void(const std::string&)> trace;
+
 private:
     struct Glyph {
         SDL_Texture* tex = nullptr;
@@ -83,6 +87,12 @@ private:
     int w_ = 0, h_ = 0;
     void* ftlib_ = nullptr;
     std::vector<std::string> fontPaths_;
+    // One FreeType face per font file, loaded into memory once; the pixel
+    // size is switched on demand (the console's FreeType has little memory).
+    std::vector<unsigned char> fontData_[3];
+    void* ftFaces_[3] = {nullptr, nullptr, nullptr};
+    int ftFaceSize_[3] = {0, 0, 0};
+    void* sharedFace(int f, int size);
     std::map<uint64_t, FaceInfo*> faces_;
     std::map<uint64_t, Glyph> glyphs_;
     std::map<int, SDL_Texture*> circles_;

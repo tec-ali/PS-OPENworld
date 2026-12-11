@@ -160,7 +160,9 @@ int App::run()
     startup::step("file list");
     openDir(fullAccess_ ? "/" : settings_.pkgDir);
     startup::step("first frame");
+    gfx_.trace = [](const std::string& s) { startup::step(s); };
     frame(true);
+    gfx_.trace = nullptr;
     startup::done();
 
     while (!quit_ && !plat::quitRequested()) frame(true);
