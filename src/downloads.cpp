@@ -1,6 +1,7 @@
 #include "downloads.h"
 #include "platform.h"
 #include "util.h"
+#include "i18n.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -213,7 +214,7 @@ void DownloadManager::run(Entry& e)
 
     auto onHeader = [&](const HttpInfo& info) -> bool {
         if (info.status >= 400 || info.status < 200) {
-            writeError = "Server responded with HTTP " + std::to_string(info.status);
+            writeError = TF("Server responded with HTTP {1}", std::to_string(info.status));
             return false;
         }
         bool partial = info.status == 206 && offset > 0;
@@ -239,7 +240,7 @@ void DownloadManager::run(Entry& e)
         }
         fp = fopen(part.c_str(), partial ? "ab" : "wb");
         if (!fp) {
-            writeError = "Cannot write to " + part;
+            writeError = TF("Cannot write to {1}", part);
             return false;
         }
         if (fbuf) setvbuf(fp, fbuf, _IOFBF, 1 << 20);
@@ -252,7 +253,7 @@ void DownloadManager::run(Entry& e)
     auto onData = [&](const void* data, size_t len) -> bool {
         if (e.abort) return false;
         if (fwrite(data, 1, len, fp) != len) {
-            writeError = "Write failed (storage full?)";
+            writeError = T("Write failed (storage full?)");
             return false;
         }
         done += (int64_t)len;
@@ -292,16 +293,16 @@ void DownloadManager::run(Entry& e)
         e.item.error = writeError;
     } else if (!ok) {
         e.item.state = DlState::Failed;
-        e.item.error = err.empty() ? "Connection error" : err;
+        e.item.error = err.empty() ? std::string(T("Connection error")) : err;
     } else if (total > 0 && done < total) {
         e.item.state = DlState::Failed;
-        e.item.error = "Connection closed early (" + util::formatBytes((double)done) + " of " +
-                       util::formatBytes((double)total) + ")";
+        e.item.error = TF("Connection closed early ({1} of {2})", util::formatBytes((double)done),
+                          util::formatBytes((double)total));
     } else {
         if (util::fileExists(path)) ::remove(path.c_str());
         if (rename(part.c_str(), path.c_str()) != 0) {
             e.item.state = DlState::Failed;
-            e.item.error = "Could not rename the finished file";
+            e.item.error = T("Could not rename the finished file");
         } else {
             e.item.state = DlState::Done;
             e.item.total = done;

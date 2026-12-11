@@ -13,7 +13,8 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.0.0"
+#define APP_VERSION "1.1.0"
+#define APP_AUTHOR  "tec-ali"
 
 struct Settings {
     std::string pkgDir;
@@ -21,6 +22,7 @@ struct Settings {
     bool        confirmDownloads = true;
     bool        notifications = true;
     bool        showHidden = false;
+    int         language = -1; // -1 = automatic (system language), 0 = English, 1 = German
 };
 
 struct Bookmark {
@@ -40,6 +42,8 @@ private:
     void saveSettings();
     void loadBookmarks();
     void saveBookmarks();
+    void applyLanguage();
+    std::string accessText() const;
 
     // ---- frame
     void frame(bool handleInput);

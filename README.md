@@ -1,11 +1,14 @@
 # OpenWorld – PKG Browser & File Manager for jailbroken PS4
 
+**Created by tec-ali**
+
 OpenWorld is a homebrew app for jailbroken PlayStation 4 consoles running **GoldHEN**.
 It combines three tools in one controller-friendly interface:
 
 - **Browser**: open any web page or local HTTP server and download files. Links to `.pkg` files are saved **straight into your PKG folder** (`/data/pkg` by default).
 - **Download manager**: downloads run in the background, and the **current download is always shown in the top-right corner** (progress ring, file name, speed, size and time left).
 - **File manager**: **full access to the PS4 file system** (sandbox escape through the GoldHEN SDK). You can browse every folder, delete files and folders, create folders and rename items.
+- **English and German**: the app follows the console's system language automatically. You can also pick the language yourself in **Settings → Language** (Deutsch: **Einstellungen → Sprache**).
 
 ![Browser](docs/screenshots/browser.png)
 
@@ -18,6 +21,10 @@ It combines three tools in one controller-friendly interface:
 | Start page | Settings |
 |---|---|
 | ![Home](docs/screenshots/home.png) | ![Settings](docs/screenshots/settings.png) |
+
+| German UI: start page | German UI: settings |
+|---|---|
+| ![Start (Deutsch)](docs/screenshots/home_de.png) | ![Einstellungen](docs/screenshots/settings_de.png) |
 
 ## Features
 
@@ -65,7 +72,7 @@ It combines three tools in one controller-friendly interface:
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.0.0.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.1.0.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 
@@ -125,6 +132,7 @@ src/
   fs.cpp / fs.h          file manager helpers (list, delete, rename)
   platform_ps4.cpp       PS4 code: controller, keyboard, HTTP(S), notifications, GoldHEN jailbreak
   platform_pc.cpp        desktop preview code (SDL2 + libcurl)
+  i18n.cpp / i18n.h      English and German texts
 assets/fonts/            Poppins font (SIL Open Font License)
 sce_sys/                 icon0.png, pic0.png, pic1.png
 tools/                   gp4 and artwork generators
@@ -132,6 +140,8 @@ release/                 prebuilt PKG
 ```
 
 ## Credits and license notes
+
+- App created by **tec-ali**.
 
 - Built with the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain).
 - Sandbox escape through the [GoldHEN SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) syscall interface (MIT).

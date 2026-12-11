@@ -1,5 +1,6 @@
 #include "fs.h"
 #include "util.h"
+#include "i18n.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -91,7 +92,7 @@ bool removeAll(const std::string& path, std::string& err,
                const std::function<void(const std::string&)>& progress)
 {
     if (path.empty() || path == "/") {
-        err = "Refusing to delete the root directory";
+        err = T("Refusing to delete the root directory");
         return false;
     }
     return removeRec(path, err, progress, 0);
@@ -109,7 +110,7 @@ bool makeDir(const std::string& path, std::string& err)
 bool renamePath(const std::string& from, const std::string& to, std::string& err)
 {
     if (util::fileExists(to)) {
-        err = "An item with this name already exists";
+        err = T("An item with this name already exists");
         return false;
     }
     if (rename(from.c_str(), to.c_str()) != 0) {

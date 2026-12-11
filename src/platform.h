@@ -54,6 +54,9 @@ bool quitRequested();
 bool textInput(const std::string& title, const std::string& initial, std::string& out,
                bool urlKeyboard, const std::function<void()>& frame);
 
+// True when the console / desktop system language is German.
+bool systemLanguageIsGerman();
+
 // System notification (toast in the top-left corner on PS4).
 void notify(const std::string& msg);
 

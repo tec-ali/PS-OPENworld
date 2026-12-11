@@ -145,6 +145,16 @@ bool textInput(const std::string& title, const std::string& initial, std::string
     return true;
 }
 
+bool systemLanguageIsGerman()
+{
+    const char* vars[] = {"OWB_LANG", "LC_ALL", "LC_MESSAGES", "LANG"};
+    for (auto v : vars) {
+        const char* val = getenv(v);
+        if (val && *val) return util::startsWith(util::toLower(val), "de");
+    }
+    return false;
+}
+
 void notify(const std::string& msg) { std::cout << "[notification] " << msg << std::endl; }
 
 bool jailbreak(std::string& status)

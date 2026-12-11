@@ -91,6 +91,8 @@ def background(path, with_text):
         d.text((W - 120, H - 190), "OpenWorld", font=font("Poppins-Bold.ttf", 110), fill=(235, 240, 255), anchor="rs")
         d.text((W - 124, H - 120), "PKG Browser & File Manager", font=font("Poppins-Regular.ttf", 44),
                fill=(160, 172, 210), anchor="rs")
+        d.text((W - 124, H - 70), "by tec-ali", font=font("Poppins-SemiBold.ttf", 32),
+               fill=(155, 108, 246), anchor="rs")
     img.save(path)
 
 

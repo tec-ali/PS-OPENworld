@@ -3,6 +3,7 @@
 
 #include "platform.h"
 #include "util.h"
+#include "i18n.h"
 
 #include <SDL2/SDL.h>
 
@@ -19,6 +20,7 @@ int32_t  scePadOpen(int32_t userId, int32_t type, int32_t index, void* param);
 int32_t  scePadReadState(int32_t handle, void* data);
 int32_t  scePadClose(int32_t handle);
 int32_t  sceCommonDialogInitialize(void);
+int32_t  sceSystemServiceParamGetInt(int32_t paramId, int32_t* value);
 int32_t  sceImeDialogInit(const void* param, void* extended);
 int32_t  sceImeDialogGetStatus(void);
 int32_t  sceImeDialogGetResult(void* result);
@@ -347,6 +349,13 @@ bool textInput(const std::string& title, const std::string& initial, std::string
     return true;
 }
 
+bool systemLanguageIsGerman()
+{
+    int32_t lang = -1;
+    // SCE_SYSTEM_SERVICE_PARAM_ID_LANG = 1, SCE_SYSTEM_PARAM_LANG_GERMAN = 4
+    return sceSystemServiceParamGetInt(1, &lang) == 0 && lang == 4;
+}
+
 void notify(const std::string& msg)
 {
     NotificationRequest req;
@@ -390,7 +399,7 @@ std::string defaultPkgDir() { return "/data/pkg"; }
 bool httpGet(const std::string& url, int64_t offset, const std::function<bool(const HttpInfo&)>& onHeader,
              const std::function<bool(const void*, size_t)>& onData, std::string& error)
 {
-    if (g_httpCtx < 0) { error = "Network library not initialised"; return false; }
+    if (g_httpCtx < 0) { error = T("Network library not initialised"); return false; }
     char msg[96];
     bool ok = false;
     int tpl = -1, conn = -1, req = -1;
@@ -405,7 +414,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
 
     do {
         conn = sceHttpCreateConnectionWithURL(tpl, url.c_str(), true);
-        if (conn < 0) { snprintf(msg, sizeof(msg), "Invalid address (0x%08X)", conn); error = msg; break; }
+        if (conn < 0) { snprintf(msg, sizeof(msg), "%s (0x%08X)", T("Invalid address"), conn); error = msg; break; }
         req = sceHttpCreateRequestWithURL(conn, HTTP_METHOD_GET, url.c_str(), 0);
         if (req < 0) { snprintf(msg, sizeof(msg), "Request error 0x%08X", req); error = msg; break; }
         if (offset > 0) {
@@ -414,7 +423,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
             sceHttpAddRequestHeader(req, "Range", range, 0);
         }
         int rc = sceHttpSendRequest(req, nullptr, 0);
-        if (rc < 0) { snprintf(msg, sizeof(msg), "Could not connect (0x%08X)", rc); error = msg; break; }
+        if (rc < 0) { snprintf(msg, sizeof(msg), "%s (0x%08X)", T("Could not connect"), rc); error = msg; break; }
 
         HttpInfo info;
         int32_t status = 0;
@@ -440,7 +449,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
         bool aborted = false;
         for (;;) {
             int n = sceHttpReadData(req, buf.data(), (uint32_t)buf.size());
-            if (n < 0) { snprintf(msg, sizeof(msg), "Connection lost (0x%08X)", n); error = msg; aborted = true; break; }
+            if (n < 0) { snprintf(msg, sizeof(msg), "%s (0x%08X)", T("Connection lost"), n); error = msg; aborted = true; break; }
             if (n == 0) break;
             if (!onData(buf.data(), (size_t)n)) { aborted = true; break; }
         }

@@ -4,7 +4,7 @@
 # Produces IV0000-OPWB00001_00-OPENWORLDBROWSER.pkg
 
 TITLE       := OpenWorld Browser
-VERSION     := 01.00
+VERSION := 01.10
 TITLE_ID    := OPWB00001
 CONTENT_ID  := IV0000-OPWB00001_00-OPENWORLDBROWSER
 
@@ -29,7 +29,7 @@ MAKE_FSELF  ?= python3 $(TOOLCHAIN)/scripts/make_fself.py
 
 LIBS        := -lc -lkernel -lc++ -lSDL2 -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService \
                -lSceSysmodule -lSceFreeType -lSceNet -lSceSsl -lSceHttp -lSceImeDialog \
-               -lSceCommonDialog
+               -lSceCommonDialog -lSceSystemService
 
 CXXFLAGS    := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -std=gnu++17 -O2 -D__PS4__ \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include/c++/v1 -isystem $(TOOLCHAIN)/include \

@@ -1,4 +1,5 @@
 #include "app.h"
+#include "i18n.h"
 #include "platform.h"
 #include "util.h"
 
@@ -60,6 +61,7 @@ void App::loadSettings()
         else if (k == "confirm_downloads") settings_.confirmDownloads = v == "1";
         else if (k == "notifications") settings_.notifications = v == "1";
         else if (k == "show_hidden") settings_.showHidden = v == "1";
+        else if (k == "language") settings_.language = v == "en" ? 0 : (v == "de" ? 1 : -1);
     }
 }
 
@@ -71,7 +73,22 @@ void App::saveSettings()
       << "other_dir=" << settings_.otherDir << "\n"
       << "confirm_downloads=" << (settings_.confirmDownloads ? 1 : 0) << "\n"
       << "notifications=" << (settings_.notifications ? 1 : 0) << "\n"
-      << "show_hidden=" << (settings_.showHidden ? 1 : 0) << "\n";
+      << "show_hidden=" << (settings_.showHidden ? 1 : 0) << "\n"
+      << "language=" << (settings_.language == 0 ? "en" : settings_.language == 1 ? "de" : "auto") << "\n";
+}
+
+void App::applyLanguage()
+{
+    if (settings_.language == 0) setLanguage(LANG_ENGLISH);
+    else if (settings_.language == 1) setLanguage(LANG_GERMAN);
+    else setLanguage(plat::systemLanguageIsGerman() ? LANG_GERMAN : LANG_ENGLISH);
+}
+
+std::string App::accessText() const
+{
+    const std::string prefix = "Full access via GoldHEN SDK";
+    if (util::startsWith(accessStatus_, prefix)) return T(prefix.c_str()) + accessStatus_.substr(prefix.size());
+    return T(accessStatus_.c_str());
 }
 
 void App::loadBookmarks()
@@ -110,6 +127,7 @@ int App::run()
 
     fullAccess_ = plat::jailbreak(accessStatus_);
     loadSettings();
+    applyLanguage();
     loadBookmarks();
     util::mkdirs(settings_.pkgDir);
     downloads_.start();
@@ -144,12 +162,12 @@ void App::frame(bool withInput)
     for (auto& ev : downloads_.takeFinishedEvents()) {
         dirty_ = true;
         if (ev.state == DlState::Done) {
-            toast("Download complete: " + ev.name, theme::green, ICON_CHECK);
-            if (settings_.notifications) plat::notify("Download complete: " + ev.name);
+            toast(TF("Download complete: {1}", ev.name), theme::green, ICON_CHECK);
+            if (settings_.notifications) plat::notify(TF("Download complete: {1}", ev.name));
             if (tab_ == TAB_FILES) refreshDir();
         } else if (ev.state == DlState::Failed) {
-            toast("Download failed: " + ev.name, theme::red, ICON_WARN);
-            if (settings_.notifications) plat::notify("Download failed: " + ev.name);
+            toast(TF("Download failed: {1}", ev.name), theme::red, ICON_WARN);
+            if (settings_.notifications) plat::notify(TF("Download failed: {1}", ev.name));
         }
     }
 
@@ -263,11 +281,11 @@ void App::openHome()
 {
     Page p;
     p.url = "about:home";
-    p.title = "Start";
+    p.title = T("Start");
     PageBlock h;
     h.kind = PageBlock::Heading;
     h.level = 2;
-    h.text = "Bookmarks";
+    h.text = T("Bookmarks");
     p.blocks.push_back(h);
     for (auto& b : bookmarks_) {
         PageBlock l;
@@ -279,26 +297,25 @@ void App::openHome()
     }
     if (bookmarks_.empty()) {
         PageBlock t;
-        t.text = "No bookmarks yet. Open a page and press OPTIONS to add one.";
+        t.text = T("No bookmarks yet. Open a page and press OPTIONS to add one.");
         p.blocks.push_back(t);
     }
     PageBlock h2;
     h2.kind = PageBlock::Heading;
     h2.level = 2;
-    h2.text = "How it works";
+    h2.text = T("How it works");
     p.blocks.push_back(h2);
     const char* tips[] = {
-        "Press TRIANGLE to type an address or a search term.",
-        "Links to .pkg files are downloaded straight into your PKG folder (" ,
-        "Any other link opens as a page. Press SQUARE on a link to download it instead.",
+        T("Press TRIANGLE to type an address or a search term."),
+        "Links to .pkg files are downloaded straight into your PKG folder ({1}).",
+        T("Any other link opens as a page. Press SQUARE on a link to download it instead."),
         "Tip: share a folder from your PC with \"python -m http.server 8000\" and open http://<PC-IP>:8000 here.",
         "Downloads keep running while you browse or manage files. Progress is shown in the top right.",
     };
     for (int i = 0; i < 5; i++) {
         PageBlock t;
         t.kind = PageBlock::ListItem;
-        t.text = tips[i];
-        if (i == 1) t.text += settings_.pkgDir + ").";
+        t.text = TF(tips[i], settings_.pkgDir);
         p.blocks.push_back(t);
     }
     isHome_ = true;
@@ -392,7 +409,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
                 status = info.status;
                 ctype = util::toLower(info.contentType);
                 if (info.status >= 400) {
-                    err = "The server answered with HTTP " + std::to_string(info.status);
+                    err = TF("The server answered with HTTP {1}", std::to_string(info.status));
                     return false;
                 }
                 bool text = ctype.empty() || ctype.find("text/") != std::string::npos ||
@@ -426,7 +443,7 @@ void App::navigate(const std::string& urlIn, bool pushHistory)
         loadIsFile_ = isFile;
         loadFileName_ = fileName.empty() ? util::fileNameFromUrl(url) : fileName;
         loadFileSize_ = size;
-        loadError_ = (isFile || ok || !body.empty()) ? "" : (err.empty() ? "Could not load the page" : err);
+        loadError_ = (isFile || ok || !body.empty()) ? "" : (err.empty() ? T("Could not load the page") : err);
         loadPage_ = page;
         (void)status;
     }).detach();
@@ -461,8 +478,8 @@ void App::requestDownload(const std::string& url, const std::string& nameIn, int
     }
     std::string msg = name;
     if (size > 0) msg += "  (" + util::formatBytes((double)size) + ")";
-    msg += "\nSave to: " + targetDirFor(name);
-    confirm("Download this file?", msg, {"Download", "Cancel"},
+    msg += "\n" + TF("Save to: {1}", targetDirFor(name));
+    confirm(T("Download this file?"), msg, {T("Download"), T("Cancel")},
             [this, url, nameIn](int r) { if (r == 0) startDownload(url, nameIn); }, false, ICON_DOWNLOAD);
 }
 
@@ -471,11 +488,11 @@ void App::startDownload(const std::string& url, const std::string& nameIn)
     std::string name = nameIn.empty() ? util::fileNameFromUrl(url) : nameIn;
     std::string dir = targetDirFor(name);
     if (!util::mkdirs(dir)) {
-        toast("Cannot create folder " + dir, theme::red, ICON_WARN);
+        toast(TF("Cannot create folder {1}", dir), theme::red, ICON_WARN);
         return;
     }
     downloads_.add(url, dir, nameIn);
-    toast("Added to downloads: " + util::sanitizeFileName(name), theme::accent, ICON_DOWNLOAD);
+    toast(TF("Added to downloads: {1}", util::sanitizeFileName(name)), theme::accent, ICON_DOWNLOAD);
 }
 
 void App::openSelected()
@@ -491,7 +508,7 @@ void App::editAddress()
 {
     std::string initial = isHome_ ? "" : page_.url;
     std::string input;
-    if (!askText("Enter an address or search term", initial, input, true)) return;
+    if (!askText(T("Enter an address or search term"), initial, input, true)) return;
     input = util::trim(input);
     if (input.empty()) return;
     std::string url;
@@ -505,7 +522,7 @@ void App::editAddress()
         url = util::normalizeUserUrl(input);
     }
     if (url.empty()) {
-        toast("That address does not look valid", theme::red, ICON_WARN);
+        toast(T("That address does not look valid"), theme::red, ICON_WARN);
         return;
     }
     navigate(url);
@@ -515,30 +532,30 @@ void App::browserMenu()
 {
     std::vector<std::string> opts;
     std::vector<int> ids;
-    if (!isHome_) { opts.push_back("Reload page"); ids.push_back(0); }
-    if (!isHome_) { opts.push_back("Add bookmark"); ids.push_back(1); }
-    if (page_.pkgCount > 0) { opts.push_back("Download all " + std::to_string(page_.pkgCount) + " PKG files on this page"); ids.push_back(2); }
-    opts.push_back("Go to start page"); ids.push_back(3);
+    if (!isHome_) { opts.push_back(T("Reload page")); ids.push_back(0); }
+    if (!isHome_) { opts.push_back(T("Add bookmark")); ids.push_back(1); }
+    if (page_.pkgCount > 0) { opts.push_back(TF("Download all {1} PKG files on this page", std::to_string(page_.pkgCount))); ids.push_back(2); }
+    opts.push_back(T("Go to start page")); ids.push_back(3);
     if (isHome_ && sel_ >= 0 && sel_ < (int)page_.blocks.size() && page_.blocks[sel_].kind == PageBlock::Link) {
-        opts.push_back("Remove selected bookmark"); ids.push_back(4);
+        opts.push_back(T("Remove selected bookmark")); ids.push_back(4);
     }
-    menu("Page options", opts, [this, ids](int r) {
+    menu(T("Page options"), opts, [this, ids](int r) {
         if (r < 0) return;
         switch (ids[r]) {
         case 0: navigate(page_.url, false); break;
         case 1:
             bookmarks_.push_back({page_.title.empty() ? page_.url : page_.title, page_.url});
             saveBookmarks();
-            toast("Bookmark added", theme::green, ICON_STAR);
+            toast(T("Bookmark added"), theme::green, ICON_STAR);
             break;
         case 2: {
             int n = page_.pkgCount;
-            confirm("Download all PKG files?", std::to_string(n) + " files will be added to the queue.\nSave to: " + settings_.pkgDir,
-                    {"Download all", "Cancel"}, [this](int c) {
+            confirm(T("Download all PKG files?"), TF("{1} files will be added to the queue.", std::to_string(n)) + "\n" + TF("Save to: {1}", settings_.pkgDir),
+                    {T("Download all"), T("Cancel")}, [this](int c) {
                         if (c != 0) return;
                         for (auto& b : page_.blocks)
                             if (b.kind == PageBlock::Link && b.isPkg) downloads_.add(b.href, settings_.pkgDir);
-                        toast("Added " + std::to_string(page_.pkgCount) + " files to downloads", theme::accent, ICON_DOWNLOAD);
+                        toast(TF("Added {1} files to downloads", std::to_string(page_.pkgCount)), theme::accent, ICON_DOWNLOAD);
                     }, false, ICON_DOWNLOAD);
             break;
         }
@@ -549,7 +566,7 @@ void App::browserMenu()
                 if (it->url == href) { bookmarks_.erase(it); break; }
             saveBookmarks();
             openHome();
-            toast("Bookmark removed", theme::orange, ICON_TRASH);
+            toast(T("Bookmark removed"), theme::orange, ICON_TRASH);
             break;
         }
         }
@@ -587,7 +604,7 @@ void App::browserInput(uint32_t p)
     }
     if (p & BTN_OPTIONS) browserMenu();
     if (p & BTN_CIRCLE) {
-        if (loading_) { loadToken_++; loading_ = false; toast("Loading cancelled", theme::orange, ICON_WARN); }
+        if (loading_) { loadToken_++; loading_ = false; toast(T("Loading cancelled"), theme::orange, ICON_WARN); }
         else if (!history_.empty()) {
             HistoryEntry h = history_.back();
             history_.pop_back();
@@ -633,24 +650,24 @@ void App::downloadsInput(uint32_t p)
     }
     if (p & BTN_SQUARE) {
         if (it.state == DlState::Done) {
-            confirm("Delete downloaded file?", it.path + "\nThe file will be removed from the storage.", {"Delete", "Cancel"},
+            confirm(T("Delete downloaded file?"), it.path + "\n" + T("The file will be removed from the storage."), {T("Delete"), T("Cancel")},
                     [this, it](int r) {
                         if (r != 0) return;
                         ::remove(it.path.c_str());
                         downloads_.remove(it.id);
-                        toast("File deleted", theme::orange, ICON_TRASH);
+                        toast(T("File deleted"), theme::orange, ICON_TRASH);
                     }, true, ICON_TRASH, 1);
         } else if (it.state != DlState::Canceled) {
-            confirm("Cancel download?", it.name + "\nThe partially downloaded data will be deleted.", {"Cancel download", "Keep"},
+            confirm(T("Cancel download?"), it.name + "\n" + T("The partially downloaded data will be deleted."), {T("Cancel download"), T("Keep")},
                     [this, it](int r) { if (r == 0) downloads_.cancel(it.id); }, true, ICON_WARN, 1);
         }
     }
     if (p & BTN_TRIANGLE) {
         if (it.state != DlState::Active && it.state != DlState::Connecting) downloads_.remove(it.id);
-        else toast("Pause the download before removing it", theme::orange, ICON_WARN);
+        else toast(T("Pause the download before removing it"), theme::orange, ICON_WARN);
     }
     if (p & BTN_OPTIONS) {
-        menu("Downloads", {"Clear finished downloads", "Open PKG folder in Files"}, [this](int r) {
+        menu(T("Downloads"), {T("Clear finished downloads"), T("Open PKG folder in Files")}, [this](int r) {
             if (r == 0) downloads_.clearFinished();
             if (r == 1) { openDir(settings_.pkgDir); tab_ = TAB_FILES; }
         });
@@ -671,7 +688,7 @@ void App::openDir(const std::string& path, const std::string& selectName)
             entries_.clear();
             dirError_ = err;
         } else {
-            toast("Cannot open " + path + ": " + err, theme::red, ICON_WARN);
+            toast(TF("Cannot open {1}: {2}", path, err), theme::red, ICON_WARN);
         }
         return;
     }
@@ -700,62 +717,62 @@ void App::deleteSelected()
     FsEntry e = entries_[fileSel_];
     std::string path = util::joinPath(cwd_, e.name);
     bool prot = fs::isProtected(path);
-    std::string msg = path + "\n" + (e.isDir ? "This folder and everything inside it will be deleted." : "This file will be deleted.") +
-                      " This cannot be undone.";
-    if (prot) msg += "\nWARNING: this is a system location. Deleting it can break your console.";
-    confirm(prot ? "Delete system item?" : "Delete permanently?", msg, {prot ? "Delete anyway" : "Delete", "Cancel"},
+    std::string msg = path + "\n" + (e.isDir ? T("This folder and everything inside it will be deleted.") : T("This file will be deleted.")) +
+                      " " + T("This cannot be undone.");
+    if (prot) msg += std::string("\n") + T("WARNING: this is a system location. Deleting it can break your console.");
+    confirm(prot ? T("Delete system item?") : T("Delete permanently?"), msg, {prot ? T("Delete anyway") : T("Delete"), T("Cancel")},
             [this, path, e](int r) {
                 if (r != 0) return;
                 int count = 0;
                 std::string err;
-                busyText_ = "Deleting " + e.name + "\xE2\x80\xA6";
+                busyText_ = TF("Deleting {1}\xE2\x80\xA6", e.name);
                 bool ok = fs::removeAll(path, err, [this, &count](const std::string&) {
                     if (++count % 40 == 0) {
-                        busyText_ = "Deleting\xE2\x80\xA6 " + std::to_string(count) + " items removed";
+                        busyText_ = TF("Deleting\xE2\x80\xA6 {1} items removed", std::to_string(count));
                         render();
                         plat::videoPresent();
                     }
                 });
                 busyText_.clear();
-                if (ok) toast("Deleted " + e.name, theme::orange, ICON_TRASH);
-                else toast("Delete failed: " + err, theme::red, ICON_WARN);
+                if (ok) toast(TF("Deleted {1}", e.name), theme::orange, ICON_TRASH);
+                else toast(TF("Delete failed: {1}", err), theme::red, ICON_WARN);
                 refreshDir();
             }, true, ICON_TRASH, 1);
 }
 
 void App::filesMenu()
 {
-    std::vector<std::string> opts = {"New folder", "Rename", "Delete", "Go to path\xE2\x80\xA6", "Refresh",
-                                     settings_.showHidden ? "Hide hidden files" : "Show hidden files",
-                                     "Jump to /", "Jump to /data", "Jump to PKG folder", "Jump to /user",
-                                     "Jump to USB (/mnt/usb0)", "Jump to /mnt"};
-    menu("File actions", opts, [this](int r) {
+    std::vector<std::string> opts = {T("New folder"), T("Rename"), T("Delete"), T("Go to path\xE2\x80\xA6"), T("Refresh"),
+                                     settings_.showHidden ? T("Hide hidden files") : T("Show hidden files"),
+                                     T("Jump to /"), T("Jump to /data"), T("Jump to PKG folder"), T("Jump to /user"),
+                                     T("Jump to USB (/mnt/usb0)"), T("Jump to /mnt")};
+    menu(T("File actions"), opts, [this](int r) {
         std::string s;
         switch (r) {
         case 0:
-            if (askText("New folder name", "New folder", s, false) && !util::trim(s).empty()) {
+            if (askText(T("New folder name"), T("New folder"), s, false) && !util::trim(s).empty()) {
                 std::string err;
                 std::string name = util::sanitizeFileName(s);
-                if (fs::makeDir(util::joinPath(cwd_, name), err)) { openDir(cwd_, name); toast("Folder created", theme::green); }
-                else toast("Could not create folder: " + err, theme::red, ICON_WARN);
+                if (fs::makeDir(util::joinPath(cwd_, name), err)) { openDir(cwd_, name); toast(T("Folder created"), theme::green); }
+                else toast(TF("Could not create folder: {1}", err), theme::red, ICON_WARN);
             }
             break;
         case 1:
             if (fileSel_ < (int)entries_.size()) {
                 std::string old = entries_[fileSel_].name;
-                if (askText("Rename", old, s, false) && !util::trim(s).empty() && s != old) {
+                if (askText(T("Rename"), old, s, false) && !util::trim(s).empty() && s != old) {
                     std::string err;
                     std::string name = util::sanitizeFileName(s);
                     if (fs::renamePath(util::joinPath(cwd_, old), util::joinPath(cwd_, name), err)) {
                         openDir(cwd_, name);
-                        toast("Renamed", theme::green);
-                    } else toast("Rename failed: " + err, theme::red, ICON_WARN);
+                        toast(T("Renamed"), theme::green);
+                    } else toast(TF("Rename failed: {1}", err), theme::red, ICON_WARN);
                 }
             }
             break;
         case 2: deleteSelected(); break;
         case 3:
-            if (askText("Go to path", cwd_, s, false) && !util::trim(s).empty()) openDir(util::trim(s));
+            if (askText(T("Go to path"), cwd_, s, false) && !util::trim(s).empty()) openDir(util::trim(s));
             break;
         case 4: refreshDir(); break;
         case 5: settings_.showHidden = !settings_.showHidden; saveSettings(); refreshDir(); break;
@@ -797,7 +814,7 @@ void App::filesInput(uint32_t p)
 // ---------------------------------------------------------------------------
 // Settings tab
 // ---------------------------------------------------------------------------
-static const int SETTINGS_COUNT = 7;
+static const int SETTINGS_COUNT = 8;
 
 void App::settingsInput(uint32_t p)
 {
@@ -807,35 +824,46 @@ void App::settingsInput(uint32_t p)
     std::string s;
     switch (setSel_) {
     case 0:
-        if (askText("PKG download folder", settings_.pkgDir, s, false) && !util::trim(s).empty()) {
+        if (askText(T("PKG download folder"), settings_.pkgDir, s, false) && !util::trim(s).empty()) {
             settings_.pkgDir = util::trim(s);
             util::mkdirs(settings_.pkgDir);
             saveSettings();
-            toast("PKG folder set to " + settings_.pkgDir, theme::green);
+            toast(TF("PKG folder set to {1}", settings_.pkgDir), theme::green);
         }
         break;
     case 1:
-        if (askText("Folder for other downloads", settings_.otherDir, s, false) && !util::trim(s).empty()) {
+        if (askText(T("Folder for other downloads"), settings_.otherDir, s, false) && !util::trim(s).empty()) {
             settings_.otherDir = util::trim(s);
             saveSettings();
-            toast("Download folder set to " + settings_.otherDir, theme::green);
+            toast(TF("Download folder set to {1}", settings_.otherDir), theme::green);
         }
         break;
     case 2: settings_.confirmDownloads = !settings_.confirmDownloads; saveSettings(); break;
     case 3: settings_.notifications = !settings_.notifications; saveSettings(); break;
     case 4: settings_.showHidden = !settings_.showHidden; saveSettings(); refreshDir(); break;
     case 5:
-        confirm("Reset settings?", "All settings return to their defaults. Bookmarks are kept.", {"Reset", "Cancel"},
+        settings_.language = settings_.language == -1 ? 0 : (settings_.language == 0 ? 1 : -1);
+        saveSettings();
+        applyLanguage();
+        if (isHome_) openHome(); else layoutPage();
+        toast(TF("Language set to {1}", settings_.language == -1 ? TF("Automatic ({1})", languageName(language()))
+                                                                    : std::string(languageName(language()))),
+              theme::green);
+        break;
+    case 6:
+        confirm(T("Reset settings?"), T("All settings return to their defaults. Bookmarks are kept."), {T("Reset"), T("Cancel")},
                 [this](int r) {
                     if (r != 0) return;
                     settings_ = Settings();
                     ::remove(util::joinPath(plat::configDir(), "settings.ini").c_str());
                     loadSettings();
-                    toast("Settings reset", theme::orange);
+                    applyLanguage();
+                    if (isHome_) openHome();
+                    toast(T("Settings reset"), theme::orange);
                 }, true, ICON_WARN, 1);
         break;
-    case 6:
-        confirm("Exit OpenWorld?", "Running downloads will be paused and can be resumed next time.", {"Exit", "Cancel"},
+    case 7:
+        confirm(T("Exit OpenWorld?"), T("Running downloads will be paused and can be resumed next time."), {T("Exit"), T("Cancel")},
                 [this](int r) { if (r == 0) quit_ = true; }, false, ICON_WARN, 1);
         break;
     }
@@ -896,13 +924,13 @@ void App::renderHeader()
     gfx_.horizontalGradient(lx, ly, 64, 64, 18, theme::accent, theme::accent2);
     gfx_.icon(ICON_DOWNLOAD, lx + 32, ly + 32, 30, theme::text);
     gfx_.drawText(APP_NAME, lx + 84, ly - 2, 34, FONT_BOLD, theme::text);
-    gfx_.drawText("PKG Browser & File Manager", lx + 86, ly + 42, 19, FONT_REGULAR, theme::dim);
+    gfx_.drawText(T("PKG Browser & File Manager"), lx + 86, ly + 42, 19, FONT_REGULAR, theme::dim);
 
     // tabs
     int tabW[TAB_COUNT];
     int total = 0;
     for (int i = 0; i < TAB_COUNT; i++) {
-        tabW[i] = gfx_.textWidth(TAB_NAMES[i], 23, FONT_SEMIBOLD) + 84;
+        tabW[i] = gfx_.textWidth(T(TAB_NAMES[i]), 23, FONT_SEMIBOLD) + 84;
         total += tabW[i];
     }
     total += 8 * (TAB_COUNT - 1);
@@ -928,7 +956,7 @@ void App::renderHeader()
         bool active = i == (int)tab_;
         Color c = active ? theme::text : theme::dim;
         gfx_.icon(TAB_ICONS[i], pos[i] + 36, ty + th / 2, 24, c);
-        gfx_.drawText(TAB_NAMES[i], pos[i] + 60, ty + th / 2 - gfx_.lineHeight(23, FONT_SEMIBOLD) / 2, 23,
+        gfx_.drawText(T(TAB_NAMES[i]), pos[i] + 60, ty + th / 2 - gfx_.lineHeight(23, FONT_SEMIBOLD) / 2, 23,
                       FONT_SEMIBOLD, c);
         if (i == TAB_DOWNLOADS) {
             DownloadStats st = downloads_.stats();
@@ -956,13 +984,13 @@ void App::renderDownloadWidget(int x, int y, int w, int h)
     if (!st.hasCurrent) {
         gfx_.fillCircle(cx, cy, 28, theme::raised);
         gfx_.icon(ICON_DOWNLOAD, cx, cy, 26, st.done ? theme::green : theme::dim);
-        gfx_.drawText(st.queued ? "Waiting to start" : "No active downloads", x + 88, y + 12, 22, FONT_SEMIBOLD,
+        gfx_.drawText(st.queued ? T("Waiting to start") : T("No active downloads"), x + 88, y + 12, 22, FONT_SEMIBOLD,
                       theme::text, w - 100);
         std::string sub;
-        if (st.queued) sub = std::to_string(st.queued) + " queued";
+        if (st.queued) sub = TF("{1} queued", std::to_string(st.queued));
         else if (st.done || st.failed)
-            sub = std::to_string(st.done) + " completed" + (st.failed ? " \xC2\xB7 " + std::to_string(st.failed) + " failed" : "");
-        else sub = "PKG files go to " + settings_.pkgDir;
+            sub = TF("{1} completed", std::to_string(st.done)) + (st.failed ? " \xC2\xB7 " + TF("{1} failed", std::to_string(st.failed)) : "");
+        else sub = TF("PKG files go to {1}", settings_.pkgDir);
         gfx_.drawText(sub, x + 88, y + 44, 18, FONT_REGULAR, theme::dim, w - 100);
         return;
     }
@@ -995,12 +1023,12 @@ void App::renderDownloadWidget(int x, int y, int w, int h)
     gfx_.fillRoundRect(tx, by, tw, 6, 3, Color(255, 255, 255, 22));
     if (frac > 0) gfx_.horizontalGradient(tx, by, std::max(6, (int)(tw * frac)), 6, 3, theme::accent, theme::green);
     std::string info;
-    if (d.state == DlState::Connecting) info = "Connecting\xE2\x80\xA6";
+    if (d.state == DlState::Connecting) info = T("Connecting\xE2\x80\xA6");
     else {
         info = util::formatSpeed(st.speed);
         if (d.total > 0) {
             info += "  \xC2\xB7  " + util::formatBytes((double)d.done) + " / " + util::formatBytes((double)d.total);
-            if (st.speed > 1) info += "  \xC2\xB7  " + util::formatDuration((double)(d.total - d.done) / d.speed) + " left";
+            if (st.speed > 1) info += "  \xC2\xB7  " + TF("{1} left", util::formatDuration((double)(d.total - d.done) / d.speed));
         } else {
             info += "  \xC2\xB7  " + util::formatBytes((double)d.done);
         }
@@ -1016,44 +1044,44 @@ void App::renderFooter()
     auto hint = [&](PadGlyph g, const std::string& label) { x += gfx_.hint(g, label, x, cy, theme::dim) + 34; };
 
     if (modal_.open) {
-        hint(GLYPH_CROSS, "Select");
-        hint(GLYPH_CIRCLE, "Cancel");
+        hint(GLYPH_CROSS, T("Select"));
+        hint(GLYPH_CIRCLE, T("Cancel"));
     } else {
         switch (tab_) {
         case TAB_BROWSER: {
             bool link = sel_ >= 0 && sel_ < (int)page_.blocks.size() && page_.blocks[sel_].kind == PageBlock::Link;
             bool pkg = link && page_.blocks[sel_].isPkg;
-            if (link) hint(GLYPH_CROSS, pkg ? "Download PKG" : "Open link");
-            if (link && !pkg) hint(GLYPH_SQUARE, "Download link");
-            hint(GLYPH_TRIANGLE, "Address / Search");
-            hint(GLYPH_CIRCLE, loading_ ? "Stop loading" : "Back");
-            hint(GLYPH_OPTIONS, "Page options");
+            if (link) hint(GLYPH_CROSS, pkg ? T("Download PKG") : T("Open link"));
+            if (link && !pkg) hint(GLYPH_SQUARE, T("Download link"));
+            hint(GLYPH_TRIANGLE, T("Address / Search"));
+            hint(GLYPH_CIRCLE, loading_ ? T("Stop loading") : T("Back"));
+            hint(GLYPH_OPTIONS, T("Page options"));
             break;
         }
         case TAB_DOWNLOADS:
-            hint(GLYPH_CROSS, "Pause / Resume");
-            hint(GLYPH_SQUARE, "Cancel / Delete file");
-            hint(GLYPH_TRIANGLE, "Remove from list");
-            hint(GLYPH_OPTIONS, "More");
+            hint(GLYPH_CROSS, T("Pause / Resume"));
+            hint(GLYPH_SQUARE, T("Cancel / Delete file"));
+            hint(GLYPH_TRIANGLE, T("Remove from list"));
+            hint(GLYPH_OPTIONS, T("More"));
             break;
         case TAB_FILES:
-            hint(GLYPH_CROSS, "Open");
-            hint(GLYPH_CIRCLE, "Up one level");
-            hint(GLYPH_SQUARE, "Delete");
-            hint(GLYPH_TRIANGLE, "Actions");
+            hint(GLYPH_CROSS, T("Open"));
+            hint(GLYPH_CIRCLE, T("Up one level"));
+            hint(GLYPH_SQUARE, T("Delete"));
+            hint(GLYPH_TRIANGLE, T("Actions"));
             hint(GLYPH_L2, "");
             x -= 34;
-            hint(GLYPH_R2, "Page");
+            hint(GLYPH_R2, T("Page"));
             break;
         case TAB_SETTINGS:
-            hint(GLYPH_CROSS, "Change");
+            hint(GLYPH_CROSS, T("Change"));
             break;
         default: break;
         }
     }
 
     // access status on the right
-    std::string s = fullAccess_ ? "Full file system access" : "Sandboxed (no GoldHEN)";
+    std::string s = fullAccess_ ? T("Full file system access") : T("Sandboxed (no GoldHEN)");
     Color c = fullAccess_ ? theme::green : theme::orange;
     int tw = gfx_.textWidth(s, 20, FONT_SEMIBOLD);
     int rx = W - MARGIN - tw;
@@ -1166,14 +1194,14 @@ void App::renderBrowser()
     gfx_.icon(isHome_ ? ICON_HOME : (https ? ICON_LOCK : ICON_GLOBE), ax + 40, ay + ah / 2, 22,
               https ? theme::green : theme::dim);
     std::string shown = loading_ ? loadUrl_ : (isHome_ ? "" : page_.url);
-    int hintW = gfx_.textWidth("Edit address", 20, FONT_REGULAR) + 60;
+    int hintW = gfx_.textWidth(T("Edit address"), 20, FONT_REGULAR) + 60;
     if (shown.empty())
-        gfx_.drawText("Enter an address or search the web", ax + 80, ay + ah / 2 - gfx_.lineHeight(24, FONT_REGULAR) / 2, 24,
+        gfx_.drawText(T("Enter an address or search the web"), ax + 80, ay + ah / 2 - gfx_.lineHeight(24, FONT_REGULAR) / 2, 24,
                       FONT_REGULAR, theme::faint);
     else
         gfx_.drawText(shown, ax + 80, ay + ah / 2 - gfx_.lineHeight(24, FONT_REGULAR) / 2, 24, FONT_REGULAR, theme::text,
                       aw - 140 - hintW);
-    gfx_.hint(GLYPH_TRIANGLE, "Edit address", ax + aw - hintW - 40, ay + ah / 2, theme::faint);
+    gfx_.hint(GLYPH_TRIANGLE, T("Edit address"), ax + aw - hintW - 40, ay + ah / 2, theme::faint);
     if (loading_) {
         int bw = 260;
         int pos = (int)((now_ % 1400) / 1400.f * (aw - 60 + bw)) - bw;
@@ -1186,14 +1214,22 @@ void App::renderBrowser()
     renderPanel(PAGE_X, PAGE_Y, PAGE_W, PAGE_H);
     int hx = PAGE_X + PAGE_PAD, hy = PAGE_Y + 28;
     if (isHome_) {
-        gfx_.drawText("Find and download PKG files", hx, hy - 4, 36, FONT_BOLD, theme::text, PAGE_W - 2 * PAGE_PAD);
-        gfx_.drawText("Browse any website or local server \xE2\x80\x94 .pkg links are saved straight into your PKG folder.",
+        gfx_.drawText(T("Find and download PKG files"), hx, hy - 4, 36, FONT_BOLD, theme::text, PAGE_W - 2 * PAGE_PAD - 300);
+        {
+            std::string by = TF("App by {1}", APP_AUTHOR);
+            int bw = gfx_.textWidth(by, 19, FONT_SEMIBOLD) + 56;
+            int bx = PAGE_X + PAGE_W - PAGE_PAD - bw;
+            gfx_.fillRoundRect(bx, hy + 2, bw, 40, 20, Color(155, 108, 246, 40));
+            gfx_.icon(ICON_STAR, bx + 22, hy + 22, 18, theme::folder);
+            gfx_.drawText(by, bx + 40, hy + 22 - gfx_.lineHeight(19, FONT_SEMIBOLD) / 2, 19, FONT_SEMIBOLD, theme::text);
+        }
+        gfx_.drawText(T("Browse any website or local server \xE2\x80\x94 .pkg links are saved straight into your PKG folder."),
                       hx, hy + 48, 21, FONT_REGULAR, theme::dim, PAGE_W - 2 * PAGE_PAD);
     } else {
         gfx_.drawText(page_.title, hx, hy - 4, 32, FONT_BOLD, theme::text, PAGE_W - 2 * PAGE_PAD - 220);
         int links = 0;
         for (auto& b : page_.blocks) if (b.kind == PageBlock::Link) links++;
-        std::string sub = util::urlHost(page_.url) + "   \xC2\xB7   " + std::to_string(links) + " links";
+        std::string sub = util::urlHost(page_.url) + "   \xC2\xB7   " + TF("{1} links", std::to_string(links));
         gfx_.drawText(sub, hx, hy + 46, 21, FONT_REGULAR, theme::dim, PAGE_W - 2 * PAGE_PAD - 220);
         if (page_.pkgCount > 0) {
             std::string s = std::to_string(page_.pkgCount) + " PKG";
@@ -1268,7 +1304,7 @@ void App::renderBrowser()
     }
     gfx_.clearClip();
     if (page_.blocks.empty())
-        gfx_.drawText("This page has no readable content.", PAGE_X + PAGE_W / 2, vy + 120, 24, FONT_REGULAR, theme::faint,
+        gfx_.drawText(T("This page has no readable content."), PAGE_X + PAGE_W / 2, vy + 120, 24, FONT_REGULAR, theme::faint,
                       0, ALIGN_CENTER);
     renderScrollbar(PAGE_X + PAGE_W - 16, vy + 10, vh - 20, scroll_, (float)contentH_ + 40, (float)vh);
 
@@ -1276,15 +1312,15 @@ void App::renderBrowser()
     int sx = PAGE_X + PAGE_W + 20, sw = W - MARGIN - sx;
     renderPanel(sx, PAGE_Y, sw, PAGE_H);
     int px = sx + 32, py = PAGE_Y + 32, pw = sw - 64;
-    gfx_.drawText("SELECTED", px, py, 17, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("SELECTED"), px, py, 17, FONT_BOLD, theme::faint);
     py += 36;
     const PageBlock* b = (sel_ >= 0 && sel_ < (int)page_.blocks.size()) ? &page_.blocks[sel_] : nullptr;
     if (b && b->kind == PageBlock::Link) {
         Color ic = b->isPkg ? theme::green : theme::link;
         gfx_.fillRoundRect(px, py, 72, 72, 20, ic.alpha(36));
         gfx_.icon(b->isPkg ? ICON_PKG : ICON_LINK, px + 36, py + 36, 34, ic);
-        gfx_.drawText(b->isPkg ? "PKG package" : "Web link", px + 92, py + 6, 24, FONT_BOLD, theme::text, pw - 92);
-        gfx_.drawText(b->isPkg ? "Downloads to your PKG folder" : "Opens as a page", px + 92, py + 40, 18,
+        gfx_.drawText(b->isPkg ? T("PKG package") : T("Web link"), px + 92, py + 6, 24, FONT_BOLD, theme::text, pw - 92);
+        gfx_.drawText(b->isPkg ? T("Downloads to your PKG folder") : T("Opens as a page"), px + 92, py + 40, 18,
                       FONT_REGULAR, theme::dim, pw - 92);
         py += 104;
         auto nameLines = gfx_.wrap(util::fileNameFromUrl(b->href).empty() ? b->text : util::fileNameFromUrl(b->href), 22,
@@ -1296,7 +1332,7 @@ void App::renderBrowser()
         py += 22;
         gfx_.fillRect(px, py, pw, 1, Color(255, 255, 255, 14));
         py += 22;
-        gfx_.drawText("SAVE LOCATION", px, py, 17, FONT_BOLD, theme::faint);
+        gfx_.drawText(T("SAVE LOCATION"), px, py, 17, FONT_BOLD, theme::faint);
         py += 30;
         gfx_.icon(ICON_FOLDER, px + 14, py + 16, 24, theme::folder);
         std::string dir = targetDirFor(util::fileNameFromUrl(b->href));
@@ -1305,11 +1341,11 @@ void App::renderBrowser()
         int bh = 62;
         gfx_.horizontalGradient(px, py, pw, bh, 31, b->isPkg ? rgb(0x1fae85) : theme::accent,
                                 b->isPkg ? theme::green : theme::accent2);
-        gfx_.hint(b->isPkg ? GLYPH_CROSS : GLYPH_SQUARE, b->isPkg ? "Download now" : "Download as file", px + 24,
+        gfx_.hint(b->isPkg ? GLYPH_CROSS : GLYPH_SQUARE, b->isPkg ? T("Download now") : T("Download as file"), px + 24,
                   py + bh / 2, theme::text);
     } else {
         gfx_.icon(ICON_LINK, px + 36, py + 36, 34, theme::faint);
-        auto lines = gfx_.wrap("Move the cursor onto a link to see where it leads and where downloads are saved.", 21,
+        auto lines = gfx_.wrap(T("Move the cursor onto a link to see where it leads and where downloads are saved."), 21,
                                FONT_REGULAR, pw, 5);
         py += 90;
         for (auto& l : lines) { gfx_.drawText(l, px, py, 21, FONT_REGULAR, theme::dim); py += 32; }
@@ -1318,7 +1354,7 @@ void App::renderBrowser()
     // history info at the bottom of the side panel
     int fy = PAGE_Y + PAGE_H - 120;
     gfx_.fillRect(px, fy, pw, 1, Color(255, 255, 255, 14));
-    gfx_.drawText("PKG FOLDER", px, fy + 22, 17, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("PKG FOLDER"), px, fy + 22, 17, FONT_BOLD, theme::faint);
     gfx_.drawText(settings_.pkgDir, px, fy + 52, 21, FONT_SEMIBOLD, theme::green, pw);
 }
 
@@ -1340,13 +1376,13 @@ static Color stateColor(DlState s)
 static const char* stateName(DlState s)
 {
     switch (s) {
-    case DlState::Active: return "Downloading";
-    case DlState::Connecting: return "Connecting";
-    case DlState::Queued: return "Queued";
-    case DlState::Paused: return "Paused";
-    case DlState::Done: return "Completed";
-    case DlState::Failed: return "Failed";
-    case DlState::Canceled: return "Canceled";
+    case DlState::Active: return T("Downloading");
+    case DlState::Connecting: return T("Connecting");
+    case DlState::Queued: return T("Queued");
+    case DlState::Paused: return T("Paused");
+    case DlState::Done: return T("Completed");
+    case DlState::Failed: return T("Failed");
+    case DlState::Canceled: return T("Canceled");
     }
     return "";
 }
@@ -1359,10 +1395,10 @@ void App::renderDownloads()
     // stat tiles
     struct Tile { const char* label; std::string value; Color color; Icon icon; };
     Tile tiles[4] = {
-        {"Active", std::to_string(st.active), theme::accent, ICON_DOWNLOAD},
-        {"Queued", std::to_string(st.queued), theme::dim, ICON_PAUSE},
-        {"Completed", std::to_string(st.done), theme::green, ICON_CHECK},
-        {"Total speed", util::formatSpeed(st.speed), theme::accent2, ICON_GLOBE},
+        {T("Active"), std::to_string(st.active), theme::accent, ICON_DOWNLOAD},
+        {T("Queued"), std::to_string(st.queued), theme::dim, ICON_PAUSE},
+        {T("Completed"), std::to_string(st.done), theme::green, ICON_CHECK},
+        {T("Total speed"), util::formatSpeed(st.speed), theme::accent2, ICON_GLOBE},
     };
     int tw = (W - 2 * MARGIN - 3 * 20) / 4, th = 120;
     for (int i = 0; i < 4; i++) {
@@ -1380,8 +1416,8 @@ void App::renderDownloads()
         int cx = W / 2, cy = ly + lh / 2 - 60;
         gfx_.fillCircle(cx, cy, 64, theme::raised);
         gfx_.icon(ICON_DOWNLOAD, cx, cy, 54, theme::dim);
-        gfx_.drawText("No downloads yet", cx, cy + 90, 30, FONT_BOLD, theme::text, 0, ALIGN_CENTER);
-        gfx_.drawText("Open a .pkg link in the Browser tab and it will show up here.", cx, cy + 136, 22, FONT_REGULAR,
+        gfx_.drawText(T("No downloads yet"), cx, cy + 90, 30, FONT_BOLD, theme::text, 0, ALIGN_CENTER);
+        gfx_.drawText(T("Open a .pkg link in the Browser tab and it will show up here."), cx, cy + 136, 22, FONT_REGULAR,
                       theme::dim, 0, ALIGN_CENTER);
         return;
     }
@@ -1422,20 +1458,20 @@ void App::renderDownloads()
         case DlState::Active: {
             char pct[16] = "";
             if (frac >= 0) snprintf(pct, sizeof(pct), "%d%%  \xC2\xB7  ", (int)(frac * 100));
-            info = pct + util::formatBytes((double)d.done) +
-                   (d.total > 0 ? " of " + util::formatBytes((double)d.total) : "") + "  \xC2\xB7  " +
+            info = pct + (d.total > 0 ? TF("{1} of {2}", util::formatBytes((double)d.done), util::formatBytes((double)d.total))
+                                      : util::formatBytes((double)d.done)) + "  \xC2\xB7  " +
                    util::formatSpeed(d.speed);
-            if (d.total > 0 && d.speed > 1) info += "  \xC2\xB7  " + util::formatDuration((d.total - d.done) / d.speed) + " left";
+            if (d.total > 0 && d.speed > 1) info += "  \xC2\xB7  " + TF("{1} left", util::formatDuration((d.total - d.done) / d.speed));
             break;
         }
         case DlState::Done: info = util::formatBytes((double)d.done) + "  \xC2\xB7  " + d.path; break;
         case DlState::Failed: info = d.error; break;
         case DlState::Paused:
-            info = "Paused at " + util::formatBytes((double)d.done) + (d.total > 0 ? " of " + util::formatBytes((double)d.total) : "");
+            info = TF("Paused at {1}", d.total > 0 ? TF("{1} of {2}", util::formatBytes((double)d.done), util::formatBytes((double)d.total)) : util::formatBytes((double)d.done));
             break;
-        case DlState::Connecting: info = "Connecting to " + util::urlHost(d.url) + "\xE2\x80\xA6"; break;
-        case DlState::Queued: info = "Waiting \xC2\xB7 " + util::urlHost(d.url); break;
-        case DlState::Canceled: info = "Canceled"; break;
+        case DlState::Connecting: info = TF("Connecting to {1}\xE2\x80\xA6", util::urlHost(d.url)); break;
+        case DlState::Queued: info = TF("Waiting \xC2\xB7 {1}", util::urlHost(d.url)); break;
+        case DlState::Canceled: info = T("Canceled"); break;
         }
         gfx_.drawText(info, tx, y + 56, 19, FONT_REGULAR, d.state == DlState::Failed ? theme::red : theme::dim, w - 160);
         int barW = w - 118 - 24;
@@ -1459,7 +1495,7 @@ void App::renderFiles()
     gfx_.strokeRoundRect(ax, ay, aw, ah, 36, 2, Color(255, 255, 255, 16));
     gfx_.fillCircle(ax + 40, ay + ah / 2, 22, theme::raised);
     gfx_.icon(ICON_DRIVE, ax + 40, ay + ah / 2, 24, theme::dim);
-    std::string count = std::to_string(entries_.size()) + " items";
+    std::string count = TF("{1} items", std::to_string(entries_.size()));
     int cw = gfx_.textWidth(count, 20, FONT_REGULAR);
     // breadcrumb
     std::string path = gfx_.ellipsize(cwd_, 24, FONT_SEMIBOLD, aw - 180 - cw, true);
@@ -1470,9 +1506,9 @@ void App::renderFiles()
     // list
     int lx = MARGIN, ly = CONTENT_Y + 96, lw = 1300, lh = FOOTER_Y - 20 - ly;
     renderPanel(lx, ly, lw, lh);
-    gfx_.drawText("NAME", lx + 110, ly + 22, 16, FONT_BOLD, theme::faint);
-    gfx_.drawText("SIZE", lx + lw - 400, ly + 22, 16, FONT_BOLD, theme::faint, 0, ALIGN_RIGHT);
-    gfx_.drawText("MODIFIED", lx + lw - 260, ly + 22, 16, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("NAME"), lx + 110, ly + 22, 16, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("SIZE"), lx + lw - 400, ly + 22, 16, FONT_BOLD, theme::faint, 0, ALIGN_RIGHT);
+    gfx_.drawText(T("MODIFIED"), lx + lw - 260, ly + 22, 16, FONT_BOLD, theme::faint);
     gfx_.fillRect(lx + 2, ly + 58, lw - 4, 1, Color(255, 255, 255, 14));
 
     int vy = ly + 66, vh = lh - 80;
@@ -1481,9 +1517,9 @@ void App::renderFiles()
     if (n == 0) {
         bool err = !dirError_.empty();
         gfx_.icon(err ? ICON_LOCK : ICON_FOLDER, lx + lw / 2, vy + vh / 2 - 60, 60, err ? theme::orange : theme::faint);
-        gfx_.drawText(err ? "This folder cannot be opened" : "This folder is empty", lx + lw / 2, vy + vh / 2, 28, FONT_BOLD,
+        gfx_.drawText(err ? T("This folder cannot be opened") : T("This folder is empty"), lx + lw / 2, vy + vh / 2, 28, FONT_BOLD,
                       theme::text, 0, ALIGN_CENTER);
-        gfx_.drawText(err ? dirError_ : "Press TRIANGLE for actions such as creating a new folder.", lx + lw / 2,
+        gfx_.drawText(err ? dirError_ : T("Press TRIANGLE for actions such as creating a new folder."), lx + lw / 2,
                       vy + vh / 2 + 44, 21, FONT_REGULAR, theme::dim, lw - 100, ALIGN_CENTER);
     }
     fileSel_ = std::min(std::max(0, fileSel_), std::max(0, n - 1));
@@ -1520,7 +1556,7 @@ void App::renderFiles()
     int sx = lx + lw + 20, sw = W - MARGIN - sx;
     renderPanel(sx, ly, sw, lh);
     int px = sx + 32, py = ly + 32, pw = sw - 64;
-    gfx_.drawText("DETAILS", px, py, 17, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("DETAILS"), px, py, 17, FONT_BOLD, theme::faint);
     py += 40;
     if (fileSel_ < n) {
         const FsEntry& e = entries_[fileSel_];
@@ -1537,9 +1573,9 @@ void App::renderFiles()
             gfx_.drawText(v, px + 120, py, 19, FONT_SEMIBOLD, theme::text, pw - 120);
             py += 34;
         };
-        row("Type", e.isDir ? "Folder" : (pkg ? "PS4 package" : "File"));
-        if (!e.isDir) row("Size", util::formatBytes((double)e.size));
-        row("Modified", fs::formatDate(e.mtime));
+        row(T("Type"), e.isDir ? T("Folder") : (pkg ? T("PS4 package") : T("File")));
+        if (!e.isDir) row(T("Size"), util::formatBytes((double)e.size));
+        row(T("Modified"), fs::formatDate(e.mtime));
         std::string full = util::joinPath(cwd_, e.name);
         py += 8;
         auto pl = gfx_.wrap(full, 18, FONT_REGULAR, pw, 4);
@@ -1548,17 +1584,17 @@ void App::renderFiles()
             py += 12;
             gfx_.fillRoundRect(px, py, pw, 50, 14, Color(255, 93, 108, 30));
             gfx_.icon(ICON_WARN, px + 28, py + 25, 22, theme::red);
-            gfx_.drawText("System location", px + 54, py + 25 - gfx_.lineHeight(19, FONT_SEMIBOLD) / 2, 19, FONT_SEMIBOLD,
+            gfx_.drawText(T("System location"), px + 54, py + 25 - gfx_.lineHeight(19, FONT_SEMIBOLD) / 2, 19, FONT_SEMIBOLD,
                           theme::red);
         }
     }
 
     int fy = ly + lh - 132;
     gfx_.fillRect(px, fy, pw, 1, Color(255, 255, 255, 14));
-    gfx_.drawText("ACCESS", px, fy + 22, 17, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("ACCESS"), px, fy + 22, 17, FONT_BOLD, theme::faint);
     Color c = fullAccess_ ? theme::green : theme::orange;
     gfx_.icon(fullAccess_ ? ICON_UNLOCK : ICON_LOCK, px + 14, fy + 68, 24, c);
-    gfx_.drawText(accessStatus_, px + 40, fy + 54, 19, FONT_SEMIBOLD, c, pw - 40);
+    gfx_.drawText(accessText(), px + 40, fy + 54, 19, FONT_SEMIBOLD, c, pw - 40);
 }
 
 // ---- settings --------------------------------------------------------------
@@ -1566,32 +1602,34 @@ void App::renderSettings()
 {
     int lx = MARGIN, ly = CONTENT_Y, lw = 1300, lh = FOOTER_Y - 20 - ly;
     renderPanel(lx, ly, lw, lh);
-    gfx_.drawText("Settings", lx + 40, ly + 30, 34, FONT_BOLD, theme::text);
-    gfx_.drawText("Changes are saved automatically to " + plat::configDir(), lx + 40, ly + 80, 20, FONT_REGULAR, theme::dim,
+    gfx_.drawText(T("Settings"), lx + 40, ly + 30, 34, FONT_BOLD, theme::text);
+    gfx_.drawText(TF("Changes are saved automatically to {1}", plat::configDir()), lx + 40, ly + 80, 20, FONT_REGULAR, theme::dim,
                   lw - 80);
 
     struct Item { const char* title; const char* desc; std::string value; int toggle; Icon icon; };
     Item items[SETTINGS_COUNT] = {
-        {"PKG download folder", "Where .pkg files are saved (default /data/pkg)", settings_.pkgDir, -1, ICON_PKG},
+        {T("PKG download folder"), "Where .pkg files are saved (default /data/pkg)", settings_.pkgDir, -1, ICON_PKG},
         {"Other downloads folder", "Where all non-PKG files are saved", settings_.otherDir, -1, ICON_FOLDER},
         {"Ask before downloading", "Show a confirmation before a download starts", "", settings_.confirmDownloads, ICON_DOWNLOAD},
         {"System notifications", "Notify when a download finishes or fails", "", settings_.notifications, ICON_STAR},
-        {"Show hidden files", "Show files starting with a dot in the file manager", "", settings_.showHidden, ICON_FILE},
+        {T("Show hidden files"), "Show files starting with a dot in the file manager", "", settings_.showHidden, ICON_FILE},
+        {"Language", "Automatic uses the console's system language",
+         settings_.language == -1 ? TF("Automatic ({1})", languageName(language())) : std::string(languageName(language())), -1, ICON_GLOBE},
         {"Reset settings", "Restore the default folders and options", "", -1, ICON_WARN},
         {"Exit application", "Close OpenWorld and return to the home screen", "", -1, ICON_BACK},
     };
     int y = ly + 128;
-    const int rh = 96;
+    const int rh = 86;
     for (int i = 0; i < SETTINGS_COUNT; i++) {
         bool s = i == setSel_;
         int x = lx + 24, w = lw - 48;
         gfx_.fillRoundRect(x, y, w, rh - 10, 20, s ? theme::raised : Color(255, 255, 255, 5));
         if (s) gfx_.strokeRoundRect(x, y, w, rh - 10, 20, 2, theme::accent);
-        Color ic = i >= 5 ? (i == 5 ? theme::orange : theme::red) : theme::accent;
-        gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 28, ic.alpha(36));
+        Color ic = i >= 6 ? (i == 6 ? theme::orange : theme::red) : theme::accent;
+        gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 26, ic.alpha(36));
         gfx_.icon(items[i].icon, x + 50, y + (rh - 10) / 2, 26, ic);
-        gfx_.drawText(items[i].title, x + 100, y + 11, 24, FONT_SEMIBOLD, theme::text, 640);
-        gfx_.drawText(items[i].desc, x + 100, y + 46, 18, FONT_REGULAR, theme::dim, 660);
+        gfx_.drawText(T(items[i].title), x + 100, y + 7, 24, FONT_SEMIBOLD, theme::text, 640);
+        gfx_.drawText(T(items[i].desc), x + 100, y + 41, 18, FONT_REGULAR, theme::dim, 660);
         if (items[i].toggle >= 0) {
             bool on = items[i].toggle == 1;
             int tw = 86, th = 44, tx = x + w - 30 - tw, ty = y + (rh - 10 - th) / 2;
@@ -1611,27 +1649,34 @@ void App::renderSettings()
     gfx_.horizontalGradient(px, py, 96, 96, 26, theme::accent, theme::accent2);
     gfx_.icon(ICON_DOWNLOAD, px + 48, py + 48, 44, theme::text);
     gfx_.drawText(APP_NAME, px + 120, py + 12, 34, FONT_BOLD, theme::text);
-    gfx_.drawText("Version " APP_VERSION, px + 122, py + 58, 20, FONT_REGULAR, theme::dim);
-    py += 140;
+    gfx_.drawText(TF("Version {1}", APP_VERSION), px + 122, py + 58, 20, FONT_REGULAR, theme::dim);
+    py += 130;
+    // credits
+    gfx_.fillRoundRect(px, py, pw, 92, 20, Color(91, 124, 250, 30));
+    gfx_.strokeRoundRect(px, py, pw, 92, 20, 2, Color(91, 124, 250, 90));
+    gfx_.icon(ICON_STAR, px + 46, py + 46, 34, theme::folder);
+    gfx_.drawText(T("Created by"), px + 86, py + 14, 18, FONT_REGULAR, theme::dim, pw - 100);
+    gfx_.drawText(APP_AUTHOR, px + 86, py + 38, 32, FONT_BOLD, theme::text, pw - 100);
+    py += 120;
     const char* about[] = {
         "A web browser for jailbroken PS4 consoles that downloads .pkg files straight into your PKG folder.",
         "Includes a full file manager with access to the whole PS4 file system (requires GoldHEN).",
     };
     for (auto a : about) {
-        auto lines = gfx_.wrap(a, 20, FONT_REGULAR, pw, 6);
+        auto lines = gfx_.wrap(T(a), 20, FONT_REGULAR, pw, 6);
         for (auto& l : lines) { gfx_.drawText(l, px, py, 20, FONT_REGULAR, theme::dim); py += 30; }
-        py += 14;
+        py += 8;
     }
-    py += 10;
+    py += 4;
     gfx_.fillRect(px, py, pw, 1, Color(255, 255, 255, 14));
     py += 24;
-    gfx_.drawText("STATUS", px, py, 17, FONT_BOLD, theme::faint);
+    gfx_.drawText(T("STATUS"), px, py, 17, FONT_BOLD, theme::faint);
     py += 34;
     Color c = fullAccess_ ? theme::green : theme::orange;
     gfx_.icon(fullAccess_ ? ICON_UNLOCK : ICON_LOCK, px + 14, py + 14, 24, c);
-    auto sl = gfx_.wrap(accessStatus_, 19, FONT_SEMIBOLD, pw - 40, 2);
+    auto sl = gfx_.wrap(accessText(), 19, FONT_SEMIBOLD, pw - 40, 2);
     for (auto& l : sl) { gfx_.drawText(l, px + 40, py, 19, FONT_SEMIBOLD, c); py += 28; }
     py += 20;
-    gfx_.drawText("Built with the OpenOrbis PS4 toolchain.", px, py, 18, FONT_REGULAR, theme::faint, pw);
-    gfx_.drawText("Font: Poppins (SIL Open Font License).", px, py + 28, 18, FONT_REGULAR, theme::faint, pw);
+    gfx_.drawText(T("Built with the OpenOrbis PS4 toolchain."), px, py, 18, FONT_REGULAR, theme::faint, pw);
+    gfx_.drawText(T("Font: Poppins (SIL Open Font License)."), px, py + 28, 18, FONT_REGULAR, theme::faint, pw);
 }
