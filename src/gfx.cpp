@@ -151,9 +151,14 @@ const Gfx::Glyph& Gfx::glyph(FontId f, int size, uint32_t cp)
     if (fi) {
         FT_Face fc = (FT_Face)sharedFace(fi->font, size);
         if (!fc) return glyphs_[key] = g;
+        if (trace) {
+            char buf[48];
+            snprintf(buf, sizeof(buf), "glyph U+%04X size %d", (unsigned)cp, size);
+            trace(buf);
+        }
         FT_UInt idx = FT_Get_Char_Index(fc, cp);
         if (idx == 0 && cp != ' ') idx = FT_Get_Char_Index(fc, '?');
-        if (FT_Load_Glyph(fc, idx, FT_LOAD_DEFAULT) == 0 &&
+        if (FT_Load_Glyph(fc, idx, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) == 0 &&
             FT_Render_Glyph(fc->glyph, FT_RENDER_MODE_NORMAL) == 0) {
             FT_GlyphSlot s = fc->glyph;
             g.advance = (int)(s->advance.x >> 6);
