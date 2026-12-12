@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <deque>
 #include <iostream>
+#include <thread>
+#include <atomic>
 #include <sstream>
 #include <unistd.h>
 
@@ -135,8 +137,21 @@ bool showWebPage(const std::string& url, const std::function<void()>& frame, std
 {
     frame();
     std::cout << "[web view] " << url << std::endl;
-    error = "The web view is only available on the PS4";
-    return false;
+    // For testing: OWB_WEBVIEW_CMD is run with %s replaced by the address
+    // (e.g. a curl command) while the app keeps drawing frames.
+    const char* cmd = getenv("OWB_WEBVIEW_CMD");
+    if (!cmd) {
+        error = "The web view is only available on the PS4";
+        return false;
+    }
+    std::string c = cmd;
+    size_t p = c.find("%s");
+    if (p != std::string::npos) c.replace(p, 2, "'" + url + "'");
+    std::atomic<bool> done{false};
+    std::thread t([&] { int rc = system(c.c_str()); (void)rc; done = true; });
+    while (!done) frame();
+    t.join();
+    return true;
 }
 
 bool textInput(const std::string& title, const std::string& initial, std::string& out, bool,

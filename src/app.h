@@ -4,6 +4,7 @@
 #include "fs.h"
 #include "gfx.h"
 #include "html.h"
+#include "webproxy.h"
 
 #include <atomic>
 #include <functional>
@@ -13,7 +14,7 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.3.0"
+#define APP_VERSION "1.4.0"
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {
@@ -76,7 +77,7 @@ private:
     void requestDownload(const std::string& url, const std::string& name, int64_t size);
     void startDownload(const std::string& url, const std::string& name);
     void browserMenu();
-    void showWebsite(const std::string& url);
+    void showWebsite(const std::string& url, bool direct = false);
     std::string targetDirFor(const std::string& name);
     int  nextSelectable(int from, int dir);
 
@@ -117,6 +118,12 @@ private:
     Settings  settings_;
     std::vector<Bookmark> bookmarks_;
     DownloadManager downloads_;
+    WebProxy        proxy_;
+    struct WebDownload { std::string url, name; };
+    std::mutex               webDlMtx_;
+    std::vector<WebDownload> webDls_;
+    bool                     inWebView_ = false;
+    void drainWebDownloads();
 
     bool      quit_ = false;
     Tab       tab_ = TAB_BROWSER;

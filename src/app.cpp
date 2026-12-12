@@ -193,6 +193,7 @@ void App::frame(bool withInput)
 
     if (startup::active()) startup::step("page loader");
     pollPageLoad();
+    drainWebDownloads();
     if (startup::active()) startup::step("download events");
     for (auto& ev : downloads_.takeFinishedEvents()) {
         dirty_ = true;
@@ -298,20 +299,57 @@ void App::toast(const std::string& text, Color color, Icon icon)
     dirty_ = true;
 }
 
-void App::showWebsite(const std::string& url)
+void App::drainWebDownloads()
 {
+    std::vector<WebDownload> list;
+    {
+        std::lock_guard<std::mutex> lk(webDlMtx_);
+        list.swap(webDls_);
+    }
+    for (auto& d : list) {
+        startDownload(d.url, d.name);
+        if (inWebView_) {
+            std::string name = util::sanitizeFileName(d.name.empty() ? util::fileNameFromUrl(d.url) : d.name);
+            plat::notify(TF("Download started: {1}", name));
+        }
+    }
+}
+
+void App::showWebsite(const std::string& url, bool direct)
+{
+    // Pages go through the local proxy so that clicks on files become
+    // downloads in the app (the system browser itself cannot save files).
+    std::string open = url;
+    if (!direct && proxy_.start([this](const std::string& u, const std::string& name, int64_t) {
+            std::string n = name.empty() ? util::fileNameFromUrl(u) : name;
+            {
+                std::lock_guard<std::mutex> lk(webDlMtx_);
+                webDls_.push_back({u, name});
+            }
+            return targetDirFor(util::sanitizeFileName(n));
+        })) {
+        proxy_.resetLastPage();
+        open = proxy_.viewUrl(url);
+    }
     std::string err;
-    bool ok = plat::showWebPage(url, [this]() {
+    inWebView_ = true;
+    bool ok = plat::showWebPage(open, [this]() {
+        drainWebDownloads();
         render();
         plat::videoPresent();
         plat::sleepMs(16);
     }, err);
+    inWebView_ = false;
+    drainWebDownloads();
     held_ = plat::readButtons(); // swallow the button used to close the dialog
     dirty_ = true;
-    if (!ok)
+    if (!ok) {
         toast(T("Could not open the web view") + (err.empty() ? "" : " (" + err + ")"), theme::red, ICON_WARN);
-    else if (page_.pkgCount > 0)
-        toast(T("Back in the link view: PKG links on this page can be downloaded here."), theme::accent, ICON_DOWNLOAD);
+        return;
+    }
+    // Follow the user: show the page they ended up on in the link view.
+    std::string last = direct ? "" : proxy_.lastPage();
+    if (!last.empty() && last != page_.url) navigate(last);
 }
 
 bool App::askText(const std::string& title, const std::string& initial, std::string& out, bool url)
@@ -598,6 +636,7 @@ void App::browserMenu()
     std::vector<std::string> opts;
     std::vector<int> ids;
     if (!isHome_) { opts.push_back(T("Show website in the system browser")); ids.push_back(5); }
+    if (!isHome_) { opts.push_back(T("Show website directly (no downloads)")); ids.push_back(6); }
     if (!isHome_) { opts.push_back(T("Reload page")); ids.push_back(0); }
     if (!isHome_) { opts.push_back(T("Add bookmark")); ids.push_back(1); }
     if (page_.pkgCount > 0) { opts.push_back(TF("Download all {1} PKG files on this page", std::to_string(page_.pkgCount))); ids.push_back(2); }
@@ -610,6 +649,7 @@ void App::browserMenu()
         switch (ids[r]) {
         case 0: navigate(page_.url, false); break;
         case 5: showWebsite(page_.url); break;
+        case 6: showWebsite(page_.url, true); break;
         case 1:
             bookmarks_.push_back({page_.title.empty() ? page_.url : page_.title, page_.url});
             saveBookmarks();
