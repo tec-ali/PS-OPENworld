@@ -36,6 +36,9 @@ public:
     std::string lastPage();
     void resetLastPage();
 
+    // Ad blocker for pages shown through the proxy (on by default).
+    void setAdBlock(bool on) { adblock_ = on; }
+
 private:
     void serve(int fd);
     void handle(int fd);
@@ -46,11 +49,14 @@ private:
     DownloadFn onDownload_;
     std::mutex mtx_;
     std::string lastPage_;
+    std::atomic<bool> adblock_{true};
 };
 
 namespace webproxy {
 // Helpers, exposed for tests.
 std::string encodeComponent(const std::string& s);
 std::string htmlEscape(const std::string& s);
-std::string injectIntoHtml(const std::string& html, const std::string& pageUrl, int port);
+std::string injectIntoHtml(const std::string& html, const std::string& pageUrl, int port, bool adblock = false);
+bool isAdHost(const std::string& host);
+std::string stripAds(const std::string& html, const std::string& pageUrl);
 } // namespace webproxy

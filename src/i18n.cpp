@@ -98,6 +98,8 @@ static const std::unordered_map<std::string, const char*>& germanTable()
         {"That address does not look valid", "Diese Adresse scheint ung\xC3\xBCltig zu sein"},
         {"Reload page", "Seite neu laden"},
         {"Show website", "Webseite anzeigen"},
+        {"Ad blocker", "Werbeblocker"},
+        {"Blocks ads and pop-ups in the website view (TOUCHPAD)", "Blockiert Werbung und Pop-ups in der Webseiten-Ansicht (TOUCHPAD)"},
         {"Show website directly (no downloads)", "Webseite direkt anzeigen (ohne Downloads)"},
         {"Download started", "Download gestartet"},
         {"Download started: {1}", "Download gestartet: {1}"},

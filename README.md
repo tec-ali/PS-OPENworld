@@ -35,6 +35,7 @@ It combines three tools in one controller-friendly interface:
   - The console's browser cannot save files ("Cannot use this feature"). OpenWorld therefore loads the pages for it through a small local proxy (`127.0.0.1:38080`): **clicking a .pkg or any other file in the website view starts the download in OpenWorld** and shows a confirmation page.
   - When you close the website view, the link view jumps to the last page you visited there.
   - If a site does not work through the proxy, use OPTIONS → *Show website directly (no downloads)*.
+  - **Ad blocker** (Settings, on by default): removes scripts and frames from known ad and pop-up networks, hides common ad boxes, ignores clicks on ad links and drops pop-ups to other sites. Ads that a page loads later through its own scripts can still get through. Some sites only allow downloads with ads switched on; turn the ad blocker off for those (it does not get around such locks).
 - `.pkg` links are highlighted in green and open a download dialog that shows where the file will be saved.
 - **Download all PKG files** on a page with one action (OPTIONS menu).
 - HTTP and HTTPS, redirects, file names from `Content-Disposition`.
@@ -77,7 +78,7 @@ It combines three tools in one controller-friendly interface:
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.4.0.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.5.0.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 

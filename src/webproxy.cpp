@@ -75,7 +75,110 @@ static size_t afterTag(const std::string& lower, const std::string& name)
     return std::string::npos;
 }
 
-static std::string clickScript(int port)
+// Ad and pop-up networks. A host matches when it equals an entry or ends
+// with "." + entry.
+static const char* AD_HOSTS[] = {
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com",
+    "adservice.google.com", "pagead2.googlesyndication.com", "amazon-adsystem.com", "adnxs.com",
+    "taboola.com", "outbrain.com", "popads.net", "popcash.net", "propellerads.com", "propellerclick.com",
+    "adsterra.com", "adsterratools.com", "highperformanceformat.com", "profitablegatecpm.com",
+    "effectiveratecpm.com", "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.net",
+    "onclickads.net", "onclickalgo.com", "adcash.com", "mgid.com", "revcontent.com", "hilltopads.net",
+    "a-ads.com", "coinzilla.io", "bidvertiser.com", "clickadu.com", "adskeeper.com", "monetag.com",
+    "pubmatic.com", "rubiconproject.com", "criteo.com", "criteo.net", "scorecardresearch.com",
+    "quantserve.com", "zedo.com", "media.net", "adsrvr.org", "moatads.com", "smartadserver.com",
+    "openx.net", "casalemedia.com", "33across.com", "sharethrough.com", "teads.tv", "yieldmo.com",
+    "adform.net", "outbrainimg.com", "zemanta.com", "popunder.net", "admaven.com", "ad-maven.com",
+    "galaksion.com", "richads.com", "pushame.com", "evadav.com", "rollerads.com", "clickaine.com",
+    "adspyglass.com", "ero-advertising.com", "plugrush.com", "tsyndicate.com", "acint.net",
+};
+
+bool isAdHost(const std::string& hostIn)
+{
+    std::string host = util::toLower(hostIn);
+    size_t colon = host.find(':');
+    if (colon != std::string::npos) host = host.substr(0, colon);
+    for (const char* d : AD_HOSTS) {
+        size_t n = strlen(d);
+        if (host == d) return true;
+        if (host.size() > n && host.compare(host.size() - n, n, d) == 0 && host[host.size() - n - 1] == '.') return true;
+    }
+    return false;
+}
+
+static bool mentionsAdHost(const std::string& lowerText)
+{
+    for (const char* d : AD_HOSTS)
+        if (lowerText.find(d) != std::string::npos) return true;
+    return false;
+}
+
+static std::string attrOf(const std::string& tag, const std::string& lowerTag, const char* name)
+{
+    size_t p = 0;
+    std::string key = name;
+    while ((p = lowerTag.find(key, p)) != std::string::npos) {
+        bool startOk = p > 0 && (isspace((unsigned char)lowerTag[p - 1]));
+        size_t q = p + key.size();
+        while (q < lowerTag.size() && isspace((unsigned char)lowerTag[q])) q++;
+        if (startOk && q < lowerTag.size() && lowerTag[q] == '=') {
+            q++;
+            while (q < tag.size() && isspace((unsigned char)tag[q])) q++;
+            if (q < tag.size() && (tag[q] == '"' || tag[q] == '\'')) {
+                size_t e = tag.find(tag[q], q + 1);
+                return tag.substr(q + 1, e == std::string::npos ? std::string::npos : e - q - 1);
+            }
+            size_t e = q;
+            while (e < tag.size() && !isspace((unsigned char)tag[e]) && tag[e] != '>') e++;
+            return tag.substr(q, e - q);
+        }
+        p += key.size();
+    }
+    return "";
+}
+
+std::string stripAds(const std::string& html, const std::string& pageUrl)
+{
+    std::string lower = util::toLower(html);
+    std::string out;
+    out.reserve(html.size());
+    size_t pos = 0;
+    for (;;) {
+        size_t s = lower.find("<script", pos);
+        size_t f = lower.find("<iframe", pos);
+        size_t t = std::min(s, f);
+        if (t == std::string::npos) break;
+        bool isScript = t == s;
+        const char* closeTag = isScript ? "</script" : "</iframe";
+        size_t gt = lower.find('>', t);
+        if (gt == std::string::npos) break;
+        size_t close = lower.find(closeTag, gt);
+        size_t end = close == std::string::npos ? gt + 1 : lower.find('>', close);
+        end = end == std::string::npos ? lower.size() : end + 1;
+        std::string tag = html.substr(t, gt - t + 1), lowerTag = lower.substr(t, gt - t + 1);
+        std::string src = attrOf(tag, lowerTag, "src");
+        bool drop = false;
+        if (!src.empty()) {
+            drop = isAdHost(util::urlHost(util::resolveUrl(pageUrl, src)));
+        } else if (isScript && close != std::string::npos) {
+            drop = mentionsAdHost(lower.substr(gt + 1, close - gt - 1));
+        }
+        out.append(html, pos, t - pos);
+        if (!drop) out.append(html, t, end - t);
+        pos = end;
+    }
+    out.append(html, pos, std::string::npos);
+    return out;
+}
+
+static const char* AD_CSS =
+    "<style>ins.adsbygoogle,.adsbygoogle,[id^=\"google_ads\"],[id^=\"div-gpt-ad\"],"
+    "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"amazon-adsystem\"],"
+    ".advertisement,.advert,.ad-banner,.ad-container,.ad-slot,.ad-wrapper,[id^=\"ad-slot\"],"
+    "[class*=\"taboola\"],[id*=\"taboola\"],[class*=\"outbrain\"]"
+    "{display:none!important}</style>";
+
+static std::string clickScript(int port, bool adblock)
 {
     std::string p = "http://127.0.0.1:" + std::to_string(port) + "/go?u=";
     return "<script>(function(){"
@@ -88,7 +191,12 @@ static std::string clickScript(int port)
            "if(!a)return;var r=a.getAttribute('href');if(!r||r.charAt(0)=='#')return;"
            "var h=a.href;if(!/^https?:/i.test(h))return;"
            "e.preventDefault();go(h);},false);"
-           "window.open=function(u){if(u)go(abs(u));return null;};"
+           + std::string(adblock
+               // ad blocker: pop-ups to other sites are dropped, same-site ones open in place
+               ? "window.open=function(u){if(!u)return null;var h=abs(u),a=document.createElement('a');a.href=h;"
+                 "var b=document.createElement('a');b.href=document.baseURI;"
+                 "if(a.hostname.replace(/^www\\./,'')==b.hostname.replace(/^www\\./,''))go(h);return null;};"
+               : "window.open=function(u){if(u)go(abs(u));return null;};") +
            "document.addEventListener('submit',function(e){"
            "if(e.defaultPrevented)return;var f=e.target;"
            "if((f.getAttribute('method')||'get').toLowerCase()!='get')return;"
@@ -102,8 +210,9 @@ static std::string clickScript(int port)
            "})();</script>";
 }
 
-std::string injectIntoHtml(const std::string& html, const std::string& pageUrl, int port)
+std::string injectIntoHtml(const std::string& htmlIn, const std::string& pageUrl, int port, bool adblock)
 {
+    const std::string html = adblock ? stripAds(htmlIn, pageUrl) : htmlIn;
     std::string lower = util::toLower(html.substr(0, std::min<size_t>(html.size(), 512 * 1024)));
     std::string base = pageUrl;
     // Respect a <base href> the page already has.
@@ -122,7 +231,8 @@ std::string injectIntoHtml(const std::string& html, const std::string& pageUrl, 
             }
         }
     }
-    std::string inject = "<base href=\"" + htmlEscape(base) + "\">" + clickScript(port);
+    std::string inject = "<base href=\"" + htmlEscape(base) + "\">" + clickScript(port, adblock);
+    if (adblock) inject += AD_CSS;
     size_t at = afterTag(lower, "head");
     if (at == std::string::npos) at = afterTag(lower, "html");
     if (at == std::string::npos) return inject + html;
@@ -149,7 +259,7 @@ static bool sendAll(int fd, const char* data, size_t n)
 static void respond(int fd, int code, const std::string& type, const std::string& body,
                     const std::string& extraHeaders = "")
 {
-    const char* text = code == 200 ? "OK" : code == 302 ? "Found" : code == 404 ? "Not Found" : "Error";
+    const char* text = code == 200 ? "OK" : code == 302 ? "Found" : code == 204 ? "No Content" : code == 404 ? "Not Found" : "Error";
     std::string head = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\n" +
                        "Content-Type: " + type + "\r\n" +
                        "Content-Length: " + std::to_string(body.size()) + "\r\n" +
@@ -308,6 +418,11 @@ void WebProxy::handle(int fd)
 void WebProxy::handleGo(int fd, const std::string& url)
 {
     std::string body, ctype, err, fileName;
+    if (adblock_.load() && webproxy::isAdHost(util::urlHost(url))) {
+        // Ad link: "204 No Content" keeps the browser on the current page.
+        respond(fd, 204, "text/plain", "");
+        return;
+    }
     bool isFile = util::looksLikePkg(url);
     int status = 0;
     int64_t size = -1;
@@ -363,7 +478,7 @@ void WebProxy::handleGo(int fd, const std::string& url)
             std::lock_guard<std::mutex> lk(mtx_);
             lastPage_ = url;
         }
-        body = webproxy::injectIntoHtml(body, url, port_);
+        body = webproxy::injectIntoHtml(body, url, port_, adblock_.load());
     }
     if (ctype.empty()) ctype = "text/html";
     respond(fd, status >= 400 ? status : 200, ctype, body);

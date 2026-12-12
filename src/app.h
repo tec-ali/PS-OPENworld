@@ -14,7 +14,7 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.4.0"
+#define APP_VERSION "1.5.0"
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {
@@ -23,6 +23,7 @@ struct Settings {
     bool        confirmDownloads = true;
     bool        notifications = true;
     bool        showHidden = false;
+    bool        adBlock = true;
     int         language = -1; // -1 = automatic (system language), 0 = English, 1 = German
 };
 

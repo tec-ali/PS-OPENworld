@@ -63,6 +63,7 @@ void App::loadSettings()
         else if (k == "confirm_downloads") settings_.confirmDownloads = v == "1";
         else if (k == "notifications") settings_.notifications = v == "1";
         else if (k == "show_hidden") settings_.showHidden = v == "1";
+        else if (k == "ad_block") settings_.adBlock = v == "1";
         else if (k == "language") settings_.language = v == "en" ? 0 : (v == "de" ? 1 : -1);
     }
 }
@@ -76,6 +77,7 @@ void App::saveSettings()
       << "confirm_downloads=" << (settings_.confirmDownloads ? 1 : 0) << "\n"
       << "notifications=" << (settings_.notifications ? 1 : 0) << "\n"
       << "show_hidden=" << (settings_.showHidden ? 1 : 0) << "\n"
+      << "ad_block=" << (settings_.adBlock ? 1 : 0) << "\n"
       << "language=" << (settings_.language == 0 ? "en" : settings_.language == 1 ? "de" : "auto") << "\n";
 }
 
@@ -320,6 +322,7 @@ void App::showWebsite(const std::string& url, bool direct)
     // Pages go through the local proxy so that clicks on files become
     // downloads in the app (the system browser itself cannot save files).
     std::string open = url;
+    proxy_.setAdBlock(settings_.adBlock);
     if (!direct && proxy_.start([this](const std::string& u, const std::string& name, int64_t) {
             std::string n = name.empty() ? util::fileNameFromUrl(u) : name;
             {
@@ -922,7 +925,7 @@ void App::filesInput(uint32_t p)
 // ---------------------------------------------------------------------------
 // Settings tab
 // ---------------------------------------------------------------------------
-static const int SETTINGS_COUNT = 8;
+static const int SETTINGS_COUNT = 9;
 
 void App::settingsInput(uint32_t p)
 {
@@ -949,7 +952,8 @@ void App::settingsInput(uint32_t p)
     case 2: settings_.confirmDownloads = !settings_.confirmDownloads; saveSettings(); break;
     case 3: settings_.notifications = !settings_.notifications; saveSettings(); break;
     case 4: settings_.showHidden = !settings_.showHidden; saveSettings(); refreshDir(); break;
-    case 5:
+    case 5: settings_.adBlock = !settings_.adBlock; saveSettings(); proxy_.setAdBlock(settings_.adBlock); break;
+    case 6:
         settings_.language = settings_.language == -1 ? 0 : (settings_.language == 0 ? 1 : -1);
         saveSettings();
         applyLanguage();
@@ -958,7 +962,7 @@ void App::settingsInput(uint32_t p)
                                                                     : std::string(languageName(language()))),
               theme::green);
         break;
-    case 6:
+    case 7:
         confirm(T("Reset settings?"), T("All settings return to their defaults. Bookmarks are kept."), {T("Reset"), T("Cancel")},
                 [this](int r) {
                     if (r != 0) return;
@@ -970,7 +974,7 @@ void App::settingsInput(uint32_t p)
                     toast(T("Settings reset"), theme::orange);
                 }, true, ICON_WARN, 1);
         break;
-    case 7:
+    case 8:
         confirm(T("Exit OpenWorld?"), T("Running downloads will be paused and can be resumed next time."), {T("Exit"), T("Cancel")},
                 [this](int r) { if (r == 0) quit_ = true; }, false, ICON_WARN, 1);
         break;
@@ -1732,23 +1736,24 @@ void App::renderSettings()
         {"Ask before downloading", "Show a confirmation before a download starts", "", settings_.confirmDownloads, ICON_DOWNLOAD},
         {"System notifications", "Notify when a download finishes or fails", "", settings_.notifications, ICON_STAR},
         {T("Show hidden files"), "Show files starting with a dot in the file manager", "", settings_.showHidden, ICON_FILE},
+        {"Ad blocker", "Blocks ads and pop-ups in the website view (TOUCHPAD)", "", settings_.adBlock, ICON_LOCK},
         {"Language", "Automatic uses the console's system language",
          settings_.language == -1 ? TF("Automatic ({1})", languageName(language())) : std::string(languageName(language())), -1, ICON_GLOBE},
         {"Reset settings", "Restore the default folders and options", "", -1, ICON_WARN},
         {"Exit application", "Close OpenWorld and return to the home screen", "", -1, ICON_BACK},
     };
     int y = ly + 128;
-    const int rh = 86;
+    const int rh = 77;
     for (int i = 0; i < SETTINGS_COUNT; i++) {
         bool s = i == setSel_;
         int x = lx + 24, w = lw - 48;
         gfx_.fillRoundRect(x, y, w, rh - 10, 20, s ? theme::raised : Color(255, 255, 255, 5));
         if (s) gfx_.strokeRoundRect(x, y, w, rh - 10, 20, 2, theme::accent);
-        Color ic = i >= 6 ? (i == 6 ? theme::orange : theme::red) : theme::accent;
+        Color ic = i >= 7 ? (i == 7 ? theme::orange : theme::red) : theme::accent;
         gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 26, ic.alpha(36));
         gfx_.icon(items[i].icon, x + 50, y + (rh - 10) / 2, 26, ic);
-        gfx_.drawText(T(items[i].title), x + 100, y + 7, 24, FONT_SEMIBOLD, theme::text, 640);
-        gfx_.drawText(T(items[i].desc), x + 100, y + 41, 18, FONT_REGULAR, theme::dim, 660);
+        gfx_.drawText(T(items[i].title), x + 100, y + 4, 24, FONT_SEMIBOLD, theme::text, 640);
+        gfx_.drawText(T(items[i].desc), x + 100, y + 36, 18, FONT_REGULAR, theme::dim, 660);
         if (items[i].toggle >= 0) {
             bool on = items[i].toggle == 1;
             int tw = 86, th = 44, tx = x + w - 30 - tw, ty = y + (rh - 10 - th) / 2;
