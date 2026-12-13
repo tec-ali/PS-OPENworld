@@ -36,6 +36,8 @@ int32_t  sceImeDialogGetResult(void* result);
 int32_t  sceImeDialogTerm(void);
 uint64_t sceKernelGetProcessTime(void);
 int32_t  sceKernelUsleep(uint32_t usec);
+int32_t  sceKernelLoadStartModule(const char* path, size_t argc, const void* argv, uint32_t flags, void* opt, int* res);
+int32_t  sceKernelDlsym(int32_t handle, const char* symbol, void** addr);
 size_t   sceKernelGetDirectMemorySize(void);
 int32_t  sceKernelAllocateDirectMemory(off_t searchStart, off_t searchEnd, size_t len, size_t alignment, int32_t memoryType,
                                        off_t* physAddrOut);
@@ -570,6 +572,129 @@ bool showWebPage(const std::string& url, const std::function<void()>& frame, std
     sceWebBrowserDialogGetResult(&res);
     sceWebBrowserDialogTerminate();
     startup::crumb("web view closed");
+    return true;
+}
+
+// --- Package installation (background file transfer service) ---------------
+// Layout from flatz's bgft.h (used by the remote package installer).
+struct BgftInitParams {
+    void*  heap;
+    size_t heapSize;
+};
+struct BgftDownloadParam {
+    int32_t     userId;
+    int32_t     entitlementType;
+    const char* id;
+    const char* contentUrl;
+    const char* contentExUrl;
+    const char* contentName;
+    const char* iconPath;
+    const char* skuId;
+    int32_t     option;
+    const char* playgoScenarioId;
+    const char* releaseDate;
+    const char* packageType;
+    const char* packageSubType;
+    uint64_t    packageSize;
+};
+struct BgftDownloadParamEx {
+    BgftDownloadParam params;
+    uint32_t          slot;
+};
+
+// The installer libraries are loaded at run time (not linked), so the app
+// still starts on consoles or setups where they are not available.
+static int loadSystemModule(const char* name)
+{
+    std::string path = std::string("/system/common/lib/") + name;
+    int res = 0;
+    return (int)sceKernelLoadStartModule(path.c_str(), 0, nullptr, 0, nullptr, &res);
+}
+
+template <typename F>
+static bool findSymbol(int handle, const char* name, F& fn)
+{
+    void* addr = nullptr;
+    if (handle < 0 || sceKernelDlsym(handle, name, &addr) != 0 || !addr) return false;
+    fn = reinterpret_cast<F>(addr);
+    return true;
+}
+
+bool installPackage(const std::string& path, const std::string& contentId, const std::string& title, std::string& error)
+{
+    char msg[128];
+    using InitFn = int32_t (*)(BgftInitParams*);
+    using RegisterFn = int32_t (*)(BgftDownloadParamEx*, int32_t*);
+    using StartFn = int32_t (*)(int32_t);
+    using AppInstInitFn = int32_t (*)(void);
+    static InitFn bgftInit = nullptr;
+    static RegisterFn bgftRegister = nullptr;
+    static StartFn bgftStart = nullptr;
+    static bool ready = false;
+
+    if (!ready) {
+        startup::crumb("installer: load modules");
+        sceSysmoduleLoadModuleInternal(0x80000014); // libSceAppInstUtil
+        sceSysmoduleLoadModuleInternal(0x8000002A); // libSceBgft
+        int appInst = loadSystemModule("libSceAppInstUtil.sprx");
+        int bgft = loadSystemModule("libSceBgft.sprx");
+        AppInstInitFn appInstInit = nullptr;
+        if (!findSymbol(bgft, "sceBgftServiceIntInit", bgftInit) ||
+            !findSymbol(bgft, "sceBgftServiceIntDownloadRegisterTaskByStorageEx", bgftRegister) ||
+            !findSymbol(bgft, "sceBgftServiceDownloadStartTask", bgftStart)) {
+            snprintf(msg, sizeof(msg), "Package installer not available (0x%08X)", (unsigned)bgft);
+            error = msg;
+            return false;
+        }
+        if (findSymbol(appInst, "sceAppInstUtilInitialize", appInstInit)) appInstInit();
+        static BgftInitParams init;
+        init.heapSize = 1024 * 1024;
+        init.heap = malloc(init.heapSize);
+        memset(init.heap, 0, init.heapSize);
+        startup::crumb("installer: init");
+        int rc = bgftInit(&init);
+        if (rc < 0 && rc != (int)0x80990001 /* already initialised */) {
+            snprintf(msg, sizeof(msg), "Package installer error 0x%08X", (unsigned)rc);
+            error = msg;
+            return false;
+        }
+        ready = true;
+    }
+
+    BgftDownloadParamEx p;
+    memset(&p, 0, sizeof(p));
+    p.params.userId = g_userId;
+    p.params.entitlementType = 5;
+    p.params.id = contentId.c_str();
+    p.params.contentUrl = path.c_str();
+    p.params.contentName = title.c_str();
+    p.params.iconPath = "";
+    p.params.playgoScenarioId = "0";
+    p.params.option = 0x10000; // disable CDN query parameters
+    p.params.packageType = "PS4GD";
+    p.params.packageSubType = "";
+    p.params.packageSize = (uint64_t)util::fileSize(path);
+    p.slot = 0;
+
+    startup::crumb("installer: register task");
+    int32_t task = -1;
+    int rc = bgftRegister(&p, &task);
+    if (rc == (int)0x80990088) {
+        error = T("This version is already installed");
+        return false;
+    }
+    if (rc < 0) {
+        snprintf(msg, sizeof(msg), "Package installer error 0x%08X", (unsigned)rc);
+        error = msg;
+        return false;
+    }
+    startup::crumb("installer: start task");
+    rc = bgftStart(task);
+    if (rc < 0) {
+        snprintf(msg, sizeof(msg), "Package installer error 0x%08X", (unsigned)rc);
+        error = msg;
+        return false;
+    }
     return true;
 }
 

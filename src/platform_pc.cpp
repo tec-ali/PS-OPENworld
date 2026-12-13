@@ -133,6 +133,14 @@ uint32_t readButtons()
 
 bool quitRequested() { return g_quit; }
 
+bool installPackage(const std::string& path, const std::string& contentId, const std::string& title, std::string& error)
+{
+    std::cout << "[install] " << path << " (" << contentId << ", " << title << ")" << std::endl;
+    if (getenv("OWB_FAKE_INSTALL")) return true;
+    error = "Installing packages is only possible on the PS4";
+    return false;
+}
+
 bool showWebPage(const std::string& url, const std::function<void()>& frame, std::string& error)
 {
     frame();
@@ -230,6 +238,7 @@ size_t headerCb(char* buf, size_t size, size_t n, void* user)
         long code = 0;
         curl_easy_getinfo(c->curl, CURLINFO_RESPONSE_CODE, &code);
         if (code >= 300 && code < 400 && !util::headerValue(c->headers, "Location").empty()) return len;
+        if (code < 200) return len; // proxy CONNECT reply or 1xx interim response
         HttpInfo info;
         info.status = (int)code;
         std::string cl = util::headerValue(c->headers, "Content-Length");
@@ -269,6 +278,7 @@ bool httpGet(const std::string& url, int64_t offset, const std::function<bool(co
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
     if (offset > 0) curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE, (curl_off_t)offset);
     CURLcode rc = curl_easy_perform(curl);
     curl_easy_cleanup(curl);

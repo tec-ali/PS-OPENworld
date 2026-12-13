@@ -5,6 +5,7 @@
 #include "gfx.h"
 #include "html.h"
 #include "webproxy.h"
+#include "updater.h"
 
 #include <atomic>
 #include <functional>
@@ -14,7 +15,9 @@
 #include <vector>
 
 #define APP_NAME    "OpenWorld"
-#define APP_VERSION "1.5.0"
+#ifndef APP_VERSION
+#define APP_VERSION "1.6.0"
+#endif
 #define APP_AUTHOR  "tec-ali"
 
 struct Settings {
@@ -124,6 +127,22 @@ private:
     std::mutex               webDlMtx_;
     std::vector<WebDownload> webDls_;
     bool                     inWebView_ = false;
+
+    // updates
+    std::mutex  updMtx_;
+    UpdateInfo  upd_;
+    bool        updReady_ = false;    // a check finished (guarded by updMtx_)
+    bool        updChecking_ = false;
+    bool        updManual_ = false;
+    bool        updPrompted_ = false;
+    int         updDlId_ = -1;
+    std::string updStatus_;
+    void checkForUpdates(bool manual);
+    void pollUpdate();
+    void askToUpdate(const UpdateInfo& u);
+    void startUpdate(const UpdateInfo& u);
+    void installUpdate(const std::string& path);
+    void removeOldUpdateFiles();
     void drainWebDownloads();
 
     bool      quit_ = false;

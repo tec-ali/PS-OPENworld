@@ -8,6 +8,7 @@ It combines three tools in one controller-friendly interface:
 - **Browser**: open any web page or local HTTP server and download files. Links to `.pkg` files are saved **straight into your PKG folder** (`/data/pkg` by default).
 - **Download manager**: downloads run in the background, and the **current download is always shown in the top-right corner** (progress ring, file name, speed, size and time left).
 - **File manager**: **full access to the PS4 file system** (sandbox escape through the GoldHEN SDK). You can browse every folder, delete files and folders, create folders and rename items.
+- **Automatic updates**: at start the app checks GitHub for a newer release. If there is one, it asks, downloads the update into the PKG folder and installs it with the console's package installer, then closes so the new version can be started. You can also check by hand in **Settings → Updates**. If the automatic installation is not possible, the update stays in the PKG folder and can be installed with GoldHEN's package installer.
 - **English and German**: the app follows the console's system language automatically. You can also pick the language yourself in **Settings → Language** (Deutsch: **Einstellungen → Sprache**).
 
 ![Browser](docs/screenshots/browser.png)
@@ -78,7 +79,7 @@ It combines three tools in one controller-friendly interface:
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.5.0.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.6.0.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 

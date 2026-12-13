@@ -167,6 +167,8 @@ int App::run()
     frame(true);
     gfx_.trace = nullptr;
     startup::done();
+    removeOldUpdateFiles();
+    checkForUpdates(false);
 
     while (!quit_ && !plat::quitRequested()) frame(true);
 
@@ -196,9 +198,19 @@ void App::frame(bool withInput)
     if (startup::active()) startup::step("page loader");
     pollPageLoad();
     drainWebDownloads();
+    pollUpdate();
     if (startup::active()) startup::step("download events");
     for (auto& ev : downloads_.takeFinishedEvents()) {
         dirty_ = true;
+        if (ev.id == updDlId_) {
+            updDlId_ = -1;
+            if (ev.state == DlState::Done) installUpdate(ev.path);
+            else if (ev.state == DlState::Failed) {
+                updStatus_ = T("Update download failed");
+                toast(T("Update download failed") + (ev.error.empty() ? "" : ": " + ev.error), theme::red, ICON_WARN);
+            }
+            continue;
+        }
         if (ev.state == DlState::Done) {
             toast(TF("Download complete: {1}", ev.name), theme::green, ICON_CHECK);
             if (settings_.notifications) plat::notify(TF("Download complete: {1}", ev.name));
@@ -299,6 +311,102 @@ void App::toast(const std::string& text, Color color, Icon icon)
     toasts_.push_back({text, color, icon, plat::ticksMs()});
     if (toasts_.size() > 4) toasts_.erase(toasts_.begin());
     dirty_ = true;
+}
+
+// ---------------------------------------------------------------------------
+// Updates
+// ---------------------------------------------------------------------------
+void App::removeOldUpdateFiles()
+{
+    // Update packages are saved in the PKG folder; once that version (or a
+    // newer one) runs, the file is no longer needed.
+    std::vector<FsEntry> list;
+    std::string err;
+    if (!fs::listDir(settings_.pkgDir, false, list, err)) return;
+    for (auto& e : list) {
+        if (e.isDir) continue;
+        std::string v = updater::versionFromFileName(e.name);
+        if (!v.empty() && updater::compareVersions(v, APP_VERSION) <= 0)
+            ::remove(util::joinPath(settings_.pkgDir, e.name).c_str());
+    }
+}
+
+void App::checkForUpdates(bool manual)
+{
+    if (updChecking_ || updDlId_ >= 0) return;
+    updChecking_ = true;
+    updManual_ = manual;
+    updStatus_ = T("Checking...");
+    if (manual) toast(T("Checking for updates..."), theme::accent, ICON_DOWNLOAD);
+    BigThread::detached([this] {
+        UpdateInfo u = updater::check(APP_VERSION);
+        std::lock_guard<std::mutex> lk(updMtx_);
+        upd_ = u;
+        updReady_ = true;
+    });
+}
+
+void App::pollUpdate()
+{
+    UpdateInfo u;
+    {
+        std::lock_guard<std::mutex> lk(updMtx_);
+        if (!updReady_) return;
+        if (modal_.open) return; // ask once the current dialog is closed
+        updReady_ = false;
+        u = upd_;
+    }
+    updChecking_ = false;
+    dirty_ = true;
+    if (!u.ok) {
+        updStatus_ = T("Check failed");
+        if (updManual_) toast(T("Could not check for updates") + (u.error.empty() ? "" : ": " + u.error), theme::red, ICON_WARN);
+        return;
+    }
+    if (!u.available) {
+        updStatus_ = T("Up to date");
+        if (updManual_) toast(TF("OpenWorld {1} is the latest version", APP_VERSION), theme::green, ICON_CHECK);
+        return;
+    }
+    updStatus_ = TF("Version {1} available", u.version);
+    if (updManual_ || !updPrompted_) askToUpdate(u);
+}
+
+void App::askToUpdate(const UpdateInfo& u)
+{
+    updPrompted_ = true;
+    std::string msg = TF("Version {1} is available (installed: {2}).", u.version, APP_VERSION);
+    if (u.size > 0) msg += "  (" + util::formatBytes((double)u.size) + ")";
+    msg += std::string("\n") + T("OpenWorld downloads and installs it, then closes. Start it again afterwards.");
+    confirm(T("Update available"), msg, {T("Update now"), T("Later")},
+            [this, u](int r) { if (r == 0) startUpdate(u); }, false, ICON_DOWNLOAD);
+}
+
+void App::startUpdate(const UpdateInfo& u)
+{
+    util::mkdirs(settings_.pkgDir);
+    std::string name = u.fileName.empty() ? "OpenWorld-Browser-v" + u.version + ".pkg" : u.fileName;
+    ::remove(util::joinPath(settings_.pkgDir, name).c_str()); // left over from an earlier attempt
+    updDlId_ = downloads_.add(u.url, settings_.pkgDir, name);
+    updStatus_ = T("Downloading update...");
+    toast(TF("Downloading update {1}", u.version), theme::accent, ICON_DOWNLOAD);
+}
+
+void App::installUpdate(const std::string& path)
+{
+    std::string err;
+    updStatus_ = T("Installing...");
+    if (plat::installPackage(path, APP_CONTENT_ID, APP_NAME, err)) {
+        plat::notify(T("OpenWorld update is installing. Start OpenWorld again when it is done."));
+        confirm(T("Update is installing"),
+                T("The new version is being installed by the system (see the PS4 notifications). OpenWorld closes now; start it again when the installation is finished."),
+                {T("Close OpenWorld")}, [this](int) { quit_ = true; }, false, ICON_CHECK);
+        return;
+    }
+    updStatus_ = T("Install it manually");
+    confirm(T("Automatic installation not possible"),
+            err + "\n" + TF("The update was saved to {1}. Install it with the package installer (GoldHEN: Debug Settings \xE2\x86\x92 Game \xE2\x86\x92 Package Installer).", path),
+            {T("OK")}, [](int) {}, false, ICON_WARN);
 }
 
 void App::drainWebDownloads()
@@ -925,7 +1033,7 @@ void App::filesInput(uint32_t p)
 // ---------------------------------------------------------------------------
 // Settings tab
 // ---------------------------------------------------------------------------
-static const int SETTINGS_COUNT = 9;
+static const int SETTINGS_COUNT = 10;
 
 void App::settingsInput(uint32_t p)
 {
@@ -962,7 +1070,8 @@ void App::settingsInput(uint32_t p)
                                                                     : std::string(languageName(language()))),
               theme::green);
         break;
-    case 7:
+    case 7: checkForUpdates(true); break;
+    case 8:
         confirm(T("Reset settings?"), T("All settings return to their defaults. Bookmarks are kept."), {T("Reset"), T("Cancel")},
                 [this](int r) {
                     if (r != 0) return;
@@ -974,7 +1083,7 @@ void App::settingsInput(uint32_t p)
                     toast(T("Settings reset"), theme::orange);
                 }, true, ICON_WARN, 1);
         break;
-    case 8:
+    case 9:
         confirm(T("Exit OpenWorld?"), T("Running downloads will be paused and can be resumed next time."), {T("Exit"), T("Cancel")},
                 [this](int r) { if (r == 0) quit_ = true; }, false, ICON_WARN, 1);
         break;
@@ -1739,21 +1848,22 @@ void App::renderSettings()
         {"Ad blocker", "Blocks ads and pop-ups in the website view (TOUCHPAD)", "", settings_.adBlock, ICON_LOCK},
         {"Language", "Automatic uses the console's system language",
          settings_.language == -1 ? TF("Automatic ({1})", languageName(language())) : std::string(languageName(language())), -1, ICON_GLOBE},
+        {"Updates", "Check for a new version of OpenWorld and install it", updStatus_.empty() ? TF("Version {1}", APP_VERSION) : updStatus_, -1, ICON_DOWNLOAD},
         {"Reset settings", "Restore the default folders and options", "", -1, ICON_WARN},
         {"Exit application", "Close OpenWorld and return to the home screen", "", -1, ICON_BACK},
     };
     int y = ly + 128;
-    const int rh = 77;
+    const int rh = 70;
     for (int i = 0; i < SETTINGS_COUNT; i++) {
         bool s = i == setSel_;
         int x = lx + 24, w = lw - 48;
         gfx_.fillRoundRect(x, y, w, rh - 10, 20, s ? theme::raised : Color(255, 255, 255, 5));
         if (s) gfx_.strokeRoundRect(x, y, w, rh - 10, 20, 2, theme::accent);
-        Color ic = i >= 7 ? (i == 7 ? theme::orange : theme::red) : theme::accent;
+        Color ic = i >= 8 ? (i == 8 ? theme::orange : theme::red) : theme::accent;
         gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 26, ic.alpha(36));
         gfx_.icon(items[i].icon, x + 50, y + (rh - 10) / 2, 26, ic);
-        gfx_.drawText(T(items[i].title), x + 100, y + 4, 24, FONT_SEMIBOLD, theme::text, 640);
-        gfx_.drawText(T(items[i].desc), x + 100, y + 36, 18, FONT_REGULAR, theme::dim, 660);
+        gfx_.drawText(T(items[i].title), x + 100, y + 2, 23, FONT_SEMIBOLD, theme::text, 640);
+        gfx_.drawText(T(items[i].desc), x + 100, y + 32, 18, FONT_REGULAR, theme::dim, 660);
         if (items[i].toggle >= 0) {
             bool on = items[i].toggle == 1;
             int tw = 86, th = 44, tx = x + w - 30 - tw, ty = y + (rh - 10 - th) / 2;

@@ -61,6 +61,11 @@ bool textInput(const std::string& title, const std::string& initial, std::string
 // be opened.
 bool showWebPage(const std::string& url, const std::function<void()>& frame, std::string& error);
 
+// Installs a .pkg file with the console's package installer (the same
+// background installer the system uses; progress appears in the PS4
+// notifications). Returns false with `error` if it could not be started.
+bool installPackage(const std::string& path, const std::string& contentId, const std::string& title, std::string& error);
+
 // True when the console / desktop system language is German.
 bool systemLanguageIsGerman();
 
