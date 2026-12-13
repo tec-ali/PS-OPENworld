@@ -624,6 +624,7 @@ int Gfx::hint(PadGlyph g, const std::string& label, int x, int cy, Color textCol
 {
     const int r = 17;
     int w = 0;
+    if (swapConfirm_ && (g == GLYPH_CROSS || g == GLYPH_CIRCLE)) g = g == GLYPH_CROSS ? GLYPH_CIRCLE : GLYPH_CROSS;
     Color bg = rgb(0x262f4d);
     switch (g) {
     case GLYPH_CROSS:

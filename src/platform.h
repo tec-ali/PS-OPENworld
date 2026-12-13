@@ -66,6 +66,12 @@ bool showWebPage(const std::string& url, const std::function<void()>& frame, std
 // notifications). Returns false with `error` if it could not be started.
 bool installPackage(const std::string& path, const std::string& contentId, const std::string& title, std::string& error);
 
+// True when the console uses Circle as the confirm ("enter") button.
+bool systemCircleIsEnter();
+// When on, readButtons() reports the Circle button as BTN_CROSS (confirm)
+// and the Cross button as BTN_CIRCLE (back).
+void setCircleConfirm(bool on);
+
 // True when the console / desktop system language is German.
 bool systemLanguageIsGerman();
 

@@ -16,7 +16,7 @@
 
 #define APP_NAME    "OpenWorld"
 #ifndef APP_VERSION
-#define APP_VERSION "1.6.0"
+#define APP_VERSION "1.6.1"
 #endif
 #define APP_AUTHOR  "tec-ali"
 
@@ -27,6 +27,7 @@ struct Settings {
     bool        notifications = true;
     bool        showHidden = false;
     bool        adBlock = true;
+    int         confirmButton = -1; // -1 = automatic (console setting), 0 = Cross, 1 = Circle
     int         language = -1; // -1 = automatic (system language), 0 = English, 1 = German
 };
 
@@ -48,6 +49,7 @@ private:
     void loadBookmarks();
     void saveBookmarks();
     void applyLanguage();
+    void applyConfirmButton();
     std::string accessText() const;
 
     // ---- frame

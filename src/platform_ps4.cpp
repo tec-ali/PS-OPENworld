@@ -372,6 +372,8 @@ void videoPresent()
 void sleepMs(uint32_t ms) { sceKernelUsleep(ms * 1000); }
 
 
+static bool g_circleConfirm = false; // Circle confirms (console setting)
+
 uint32_t readButtons()
 {
     if (g_pad < 0) return 0;
@@ -383,8 +385,8 @@ uint32_t readButtons()
     if (b & PAD_DOWN) out |= BTN_DOWN;
     if (b & PAD_LEFT) out |= BTN_LEFT;
     if (b & PAD_RIGHT) out |= BTN_RIGHT;
-    if (b & PAD_CROSS) out |= BTN_CROSS;
-    if (b & PAD_CIRCLE) out |= BTN_CIRCLE;
+    if (b & PAD_CROSS) out |= g_circleConfirm ? BTN_CIRCLE : BTN_CROSS;
+    if (b & PAD_CIRCLE) out |= g_circleConfirm ? BTN_CROSS : BTN_CIRCLE;
     if (b & PAD_SQUARE) out |= BTN_SQUARE;
     if (b & PAD_TRIANGLE) out |= BTN_TRIANGLE;
     if (b & PAD_L1) out |= BTN_L1;
@@ -697,6 +699,15 @@ bool installPackage(const std::string& path, const std::string& contentId, const
     }
     return true;
 }
+
+bool systemCircleIsEnter()
+{
+    int32_t v = -1;
+    // SCE_SYSTEM_SERVICE_PARAM_ID_ENTER_BUTTON_ASSIGN = 1000; 0 = Circle, 1 = Cross
+    return sceSystemServiceParamGetInt(1000, &v) == 0 && v == 0;
+}
+
+void setCircleConfirm(bool on) { g_circleConfirm = on; }
 
 bool systemLanguageIsGerman()
 {

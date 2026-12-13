@@ -133,6 +133,9 @@ uint32_t readButtons()
 
 bool quitRequested() { return g_quit; }
 
+bool systemCircleIsEnter() { return getenv("OWB_CIRCLE_ENTER") != nullptr; }
+void setCircleConfirm(bool) {} // keyboard keys keep their meaning in the preview
+
 bool installPackage(const std::string& path, const std::string& contentId, const std::string& title, std::string& error)
 {
     std::cout << "[install] " << path << " (" << contentId << ", " << title << ")" << std::endl;

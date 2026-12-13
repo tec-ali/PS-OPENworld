@@ -39,6 +39,8 @@ public:
     void shutdown();
 
     int width() const { return w_; }
+    // Draw the Cross and Circle glyphs swapped (consoles where Circle confirms).
+    void setSwapConfirm(bool on) { swapConfirm_ = on; }
     int height() const { return h_; }
 
     void clear(Color c);
@@ -93,6 +95,7 @@ private:
 
     SDL_Surface* surf_ = nullptr;
     int w_ = 0, h_ = 0;
+    bool swapConfirm_ = false;
     int clipX_ = 0, clipY_ = 0, clipW_ = 0, clipH_ = 0;
     int rs_ = 16, gs_ = 8, bs_ = 0;
     uint32_t amask_ = 0;

@@ -76,10 +76,12 @@ It combines three tools in one controller-friendly interface:
 | TOUCHPAD | Show the real website (system browser view) | – | – |
 | OPTIONS | Page menu (bookmark, download all PKGs …) | Clear finished | Refresh |
 
+The table shows the default layout (Cross confirms). On consoles set to **Circle as the confirm button**, OpenWorld swaps Cross and Circle automatically, and the on-screen hints follow. You can also choose the button yourself in **Settings → Confirm button**.
+
 ## Installation
 
 1. Your PS4 must be jailbroken with **GoldHEN** (2.3 or newer recommended).
-2. Copy `release/OpenWorld-Browser-v1.6.0.pkg` to a USB drive (or send it with a remote package installer).
+2. Copy `release/OpenWorld-Browser-v1.6.1.pkg` to a USB drive (or send it with a remote package installer).
 3. Install it with GoldHEN's **Debug Settings → Game → Package Installer**.
 4. Start **OpenWorld Browser** from the home screen.
 

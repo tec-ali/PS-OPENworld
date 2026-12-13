@@ -64,6 +64,7 @@ void App::loadSettings()
         else if (k == "notifications") settings_.notifications = v == "1";
         else if (k == "show_hidden") settings_.showHidden = v == "1";
         else if (k == "ad_block") settings_.adBlock = v == "1";
+        else if (k == "confirm_button") settings_.confirmButton = v == "cross" ? 0 : (v == "circle" ? 1 : -1);
         else if (k == "language") settings_.language = v == "en" ? 0 : (v == "de" ? 1 : -1);
     }
 }
@@ -78,7 +79,16 @@ void App::saveSettings()
       << "notifications=" << (settings_.notifications ? 1 : 0) << "\n"
       << "show_hidden=" << (settings_.showHidden ? 1 : 0) << "\n"
       << "ad_block=" << (settings_.adBlock ? 1 : 0) << "\n"
+      << "confirm_button=" << (settings_.confirmButton == 0 ? "cross" : settings_.confirmButton == 1 ? "circle" : "auto") << "\n"
       << "language=" << (settings_.language == 0 ? "en" : settings_.language == 1 ? "de" : "auto") << "\n";
+}
+
+void App::applyConfirmButton()
+{
+    bool circle = settings_.confirmButton == -1 ? plat::systemCircleIsEnter() : settings_.confirmButton == 1;
+    plat::setCircleConfirm(circle);
+    gfx_.setSwapConfirm(circle);
+    held_ = plat::readButtons(); // don't treat the held button as a new press
 }
 
 void App::applyLanguage()
@@ -153,6 +163,7 @@ int App::run()
     startup::step("settings");
     loadSettings();
     applyLanguage();
+    applyConfirmButton();
     loadBookmarks();
     startup::step("pkg folder");
     util::mkdirs(settings_.pkgDir);
@@ -1033,7 +1044,7 @@ void App::filesInput(uint32_t p)
 // ---------------------------------------------------------------------------
 // Settings tab
 // ---------------------------------------------------------------------------
-static const int SETTINGS_COUNT = 10;
+static const int SETTINGS_COUNT = 11;
 
 void App::settingsInput(uint32_t p)
 {
@@ -1070,8 +1081,13 @@ void App::settingsInput(uint32_t p)
                                                                     : std::string(languageName(language()))),
               theme::green);
         break;
-    case 7: checkForUpdates(true); break;
-    case 8:
+    case 7:
+        settings_.confirmButton = settings_.confirmButton == -1 ? 0 : (settings_.confirmButton == 0 ? 1 : -1);
+        saveSettings();
+        applyConfirmButton();
+        break;
+    case 8: checkForUpdates(true); break;
+    case 9:
         confirm(T("Reset settings?"), T("All settings return to their defaults. Bookmarks are kept."), {T("Reset"), T("Cancel")},
                 [this](int r) {
                     if (r != 0) return;
@@ -1079,11 +1095,12 @@ void App::settingsInput(uint32_t p)
                     ::remove(util::joinPath(plat::configDir(), "settings.ini").c_str());
                     loadSettings();
                     applyLanguage();
+                    applyConfirmButton();
                     if (isHome_) openHome();
                     toast(T("Settings reset"), theme::orange);
                 }, true, ICON_WARN, 1);
         break;
-    case 9:
+    case 10:
         confirm(T("Exit OpenWorld?"), T("Running downloads will be paused and can be resumed next time."), {T("Exit"), T("Cancel")},
                 [this](int r) { if (r == 0) quit_ = true; }, false, ICON_WARN, 1);
         break;
@@ -1848,22 +1865,25 @@ void App::renderSettings()
         {"Ad blocker", "Blocks ads and pop-ups in the website view (TOUCHPAD)", "", settings_.adBlock, ICON_LOCK},
         {"Language", "Automatic uses the console's system language",
          settings_.language == -1 ? TF("Automatic ({1})", languageName(language())) : std::string(languageName(language())), -1, ICON_GLOBE},
+        {"Confirm button", "Button that selects and confirms (the other one goes back)",
+         settings_.confirmButton == -1 ? TF("Automatic ({1})", plat::systemCircleIsEnter() ? T("Circle") : T("Cross"))
+                                       : std::string(settings_.confirmButton == 1 ? T("Circle") : T("Cross")), -1, ICON_SETTINGS},
         {"Updates", "Check for a new version of OpenWorld and install it", updStatus_.empty() ? TF("Version {1}", APP_VERSION) : updStatus_, -1, ICON_DOWNLOAD},
         {"Reset settings", "Restore the default folders and options", "", -1, ICON_WARN},
         {"Exit application", "Close OpenWorld and return to the home screen", "", -1, ICON_BACK},
     };
-    int y = ly + 128;
-    const int rh = 70;
+    int y = ly + 118;
+    const int rh = 65;
     for (int i = 0; i < SETTINGS_COUNT; i++) {
         bool s = i == setSel_;
         int x = lx + 24, w = lw - 48;
         gfx_.fillRoundRect(x, y, w, rh - 10, 20, s ? theme::raised : Color(255, 255, 255, 5));
         if (s) gfx_.strokeRoundRect(x, y, w, rh - 10, 20, 2, theme::accent);
-        Color ic = i >= 8 ? (i == 8 ? theme::orange : theme::red) : theme::accent;
-        gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 26, ic.alpha(36));
-        gfx_.icon(items[i].icon, x + 50, y + (rh - 10) / 2, 26, ic);
-        gfx_.drawText(T(items[i].title), x + 100, y + 2, 23, FONT_SEMIBOLD, theme::text, 640);
-        gfx_.drawText(T(items[i].desc), x + 100, y + 32, 18, FONT_REGULAR, theme::dim, 660);
+        Color ic = i >= 9 ? (i == 9 ? theme::orange : theme::red) : theme::accent;
+        gfx_.fillCircle(x + 50, y + (rh - 10) / 2, 24, ic.alpha(36));
+        gfx_.icon(items[i].icon, x + 50, y + (rh - 10) / 2, 24, ic);
+        gfx_.drawText(T(items[i].title), x + 100, y + 0, 23, FONT_SEMIBOLD, theme::text, 640);
+        gfx_.drawText(T(items[i].desc), x + 100, y + 29, 18, FONT_REGULAR, theme::dim, 660);
         if (items[i].toggle >= 0) {
             bool on = items[i].toggle == 1;
             int tw = 86, th = 44, tx = x + w - 30 - tw, ty = y + (rh - 10 - th) / 2;
